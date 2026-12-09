@@ -195,7 +195,7 @@ const videoSearch = async (term: string): Promise<Track[]> => {
 };
 
 async function findArtist(q: string): Promise<Artist | null> {
-  const r = await fetch(`/api/artist?q=${encodeURIComponent(q)}`);
+  const r = await fetch(`/api/artist?q=${encodeURIComponent(q)}&v=2`);
   if (!r.ok) return null;
   const j = await r.json();
   if (!j || !j.artist) return null;
@@ -210,7 +210,7 @@ async function findArtist(q: string): Promise<Artist | null> {
 }
 
 async function loadAlbum(a: Album): Promise<Track[]> {
-  const r = await fetch(`/api/playlist?id=${encodeURIComponent(a.id)}`);
+  const r = await fetch(`/api/playlist?id=${encodeURIComponent(a.id)}&v=2`);
   if (!r.ok) return [];
   const data = await r.json();
   return (data || []).map((i: any) => {
@@ -1194,9 +1194,15 @@ export default function App() {
             {artist && (
               <section
                 className="hero"
-                style={{
-                  backgroundImage: `linear-gradient(180deg, rgba(0, 0, 0, 0.2) 0%, rgba(18, 18, 18, 0.88) 100%), url(${artist.channel.banner || artist.channel.avatar})`,
-                }}
+                style={
+                  artist.channel.banner
+                    ? {
+                        backgroundImage: `linear-gradient(180deg, rgba(0, 0, 0, 0.2) 0%, rgba(18, 18, 18, 0.88) 100%), url(${artist.channel.banner})`,
+                      }
+                    : {
+                        backgroundImage: "linear-gradient(180deg, #1f3b2c 0%, #121212 100%)",
+                      }
+                }
               >
                 <img className="avatar" src={artist.channel.avatar} alt={artist.channel.name} referrerPolicy="no-referrer" />
                 <div>
