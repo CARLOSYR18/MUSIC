@@ -1192,20 +1192,18 @@ export default function App() {
             )}
 
             {artist && (
-              <section
-                className="hero"
-                style={
-                  artist.channel.banner
-                    ? {
-                        backgroundImage: `linear-gradient(180deg, rgba(0, 0, 0, 0.2) 0%, rgba(18, 18, 18, 0.88) 100%), url(${artist.channel.banner})`,
-                      }
-                    : {
-                        backgroundImage: "linear-gradient(180deg, #1f3b2c 0%, #121212 100%)",
-                      }
-                }
-              >
+              <section className="hero">
+                {artist.channel.banner && (
+                  <img
+                    className="hero-banner-img"
+                    src={artist.channel.banner}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+                <div className="hero-overlay" />
                 <img className="avatar" src={artist.channel.avatar} alt={artist.channel.name} referrerPolicy="no-referrer" />
-                <div>
+                <div className="hero-info">
                   <h2>{artist.channel.name}</h2>
                   <p>{artist.channel.subsText ? `${artist.channel.subsText} suscriptores en YouTube` : subs ? `${new Intl.NumberFormat("es", { notation: "compact" }).format(subs)} suscriptores en YouTube` : "Artista"}</p>
                   <button className="big" onClick={() => play(artist.top)} aria-label="Reproducir populares">▶</button>

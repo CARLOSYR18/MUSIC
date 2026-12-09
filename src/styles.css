@@ -681,6 +681,8 @@ h2 { font-size: 22px; margin: 0 0 14px; letter-spacing: -0.02em; font-weight: 70
 .moods button:hover { background: var(--hover); }
 
 .hero {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: flex-end;
   gap: 24px;
@@ -688,18 +690,39 @@ h2 { font-size: 22px; margin: 0 0 14px; letter-spacing: -0.02em; font-weight: 70
   margin-bottom: 24px;
   border-radius: 12px;
   min-height: 220px;
-  background-color: #181818;
-  background-size: cover;
-  background-position: center;
+  background: linear-gradient(180deg, #1f3b2c 0%, #121212 100%);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
 }
+.hero-banner-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  z-index: 0;
+  pointer-events: none;
+}
+.hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.25) 0%, rgba(18, 18, 18, 0.88) 100%);
+  z-index: 1;
+  pointer-events: none;
+}
 .hero .avatar {
+  position: relative;
+  z-index: 2;
   width: 120px;
   height: 120px;
   border-radius: 50%;
   object-fit: cover;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
   flex-shrink: 0;
+}
+.hero-info {
+  position: relative;
+  z-index: 2;
 }
 .hero h2 {
   font-size: 48px;
