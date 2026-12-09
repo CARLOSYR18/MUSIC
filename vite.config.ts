@@ -132,6 +132,28 @@ function youtubeApiPlugin(): Plugin {
               }
             }
 
+            if (artist?.id) {
+              try {
+                const chData = await queryYouTube("browse", { browseId: artist.id });
+                const ph = chData.header?.pageHeaderRenderer?.content?.pageHeaderViewModel;
+                const c4 = chData.header?.c4TabbedHeaderRenderer;
+                const bannerSources =
+                  ph?.banner?.imageBannerViewModel?.image?.sources ||
+                  c4?.banner?.thumbnails ||
+                  [];
+                if (bannerSources.length > 0) {
+                  artist.banner = bannerSources[bannerSources.length - 1]?.url || "";
+                }
+                const avatarSources =
+                  ph?.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image?.sources ||
+                  c4?.avatar?.thumbnails ||
+                  [];
+                if (avatarSources.length > 0 && !artist.avatar) {
+                  artist.avatar = avatarSources[avatarSources.length - 1]?.url || "";
+                }
+              } catch {}
+            }
+
             res.end(JSON.stringify({ artist: artist ? { channel: artist, top, albums } : null }));
             return;
           }
@@ -141,8 +163,17 @@ function youtubeApiPlugin(): Plugin {
             const browseId = id.startsWith("VL") ? id : "VL" + id;
             const data = await queryYouTube("browse", { browseId });
 
-            const items =
+            const sectionContents =
               data.contents?.twoColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents?.[0]?.itemSectionRenderer?.contents || [];
+
+            const items: any[] = [];
+            for (const entry of sectionContents) {
+              if (entry.playlistVideoListRenderer?.contents) {
+                items.push(...entry.playlistVideoListRenderer.contents);
+              } else {
+                items.push(entry);
+              }
+            }
 
             const tracks: any[] = [];
             for (const item of items) {
