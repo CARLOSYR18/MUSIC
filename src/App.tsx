@@ -1205,7 +1205,15 @@ export default function App() {
                 <img className="avatar" src={artist.channel.avatar} alt={artist.channel.name} referrerPolicy="no-referrer" />
                 <div className="hero-info">
                   <h2>{artist.channel.name}</h2>
-                  <p>{artist.channel.subsText ? `${artist.channel.subsText} suscriptores en YouTube` : subs ? `${new Intl.NumberFormat("es", { notation: "compact" }).format(subs)} suscriptores en YouTube` : "Artista"}</p>
+                  <p>
+                    {artist.channel.subsText
+                      ? artist.channel.subsText === "Artista oficial"
+                        ? "Artista oficial en YouTube"
+                        : `${artist.channel.subsText} suscriptores en YouTube`
+                      : subs
+                        ? `${new Intl.NumberFormat("es", { notation: "compact" }).format(subs)} suscriptores en YouTube`
+                        : "Artista"}
+                  </p>
                   <button className="big" onClick={() => play(artist.top)} aria-label="Reproducir populares">▶</button>
                 </div>
               </section>
