@@ -279,6 +279,9 @@ export default function App() {
   const silentAudioRef = useRef<HTMLAudioElement | null>(null);
   const retriedRef = useRef<Set<string>>(new Set());
   const recoverTrackRef = useRef<(track: Track) => void>(() => {});
+  const lastLoadedIdRef = useRef<string>("");
+  const recoveringRef = useRef<string | null>(null);
+  const altQueueRef = useRef<Track[]>([]);
 
   const current = queue[idx];
   const currentRef = useRef(current);
@@ -334,25 +337,49 @@ export default function App() {
   prevRef.current = prev;
 
   recoverTrackRef.current = async (track: Track) => {
+    if (recoveringRef.current === track.id) return;
+    recoveringRef.current = track.id;
     try {
+      // Si ya tenemos candidatos en cola para esta canción, probamos el siguiente
+      if (altQueueRef.current.length > 0) {
+        const nextAlt = altQueueRef.current.shift()!;
+        retriedRef.current.add(nextAlt.id);
+        lastLoadedIdRef.current = nextAlt.id;
+        recoveringRef.current = nextAlt.id;
+        setQueue((prevQ) =>
+          prevQ.map((item) => (item.id === track.id ? { ...item, id: nextAlt.id } : item))
+        );
+        player.current?.loadVideoById?.(nextAlt.id);
+        return;
+      }
+
       const cleanTitle = track.title
-        .replace(/\(?\s*(official\s*(music\s*)?video|video\s*oficial|official\s*audio|lyric\s*video)\s*\)?/gi, "")
+        .replace(/\(?\s*(official\s*(music\s*)?video|video\s*oficial|official\s*audio|lyric\s*video|visualizer)\s*\)?/gi, "")
+        .replace(/[,|•·-]+$/g, "")
         .trim();
-      const query = `${cleanTitle} ${track.channel} audio`.trim();
+      const mainArtist = track.channel.split(/[❌,&]/)[0].trim();
+      const query = `${cleanTitle} ${mainArtist} letra audio`.trim();
       const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
       const altList: Track[] = res.ok ? await res.json() : [];
-      const alt = Array.isArray(altList)
-        ? altList.find((t) => t.id && t.id !== track.id && !retriedRef.current.has(t.id))
-        : undefined;
-      if (alt) {
-        retriedRef.current.add(alt.id);
+      const candidates = Array.isArray(altList)
+        ? altList.filter((t) => t.id && t.id !== track.id && !retriedRef.current.has(t.id)).slice(0, 4)
+        : [];
+
+      if (candidates.length > 0) {
+        const firstAlt = candidates.shift()!;
+        altQueueRef.current = candidates;
+        retriedRef.current.add(firstAlt.id);
+        lastLoadedIdRef.current = firstAlt.id;
+        recoveringRef.current = firstAlt.id;
         setQueue((prevQ) =>
-          prevQ.map((item) => (item.id === track.id ? { ...item, id: alt.id } : item))
+          prevQ.map((item) => (item.id === track.id ? { ...item, id: firstAlt.id } : item))
         );
-        player.current?.loadVideoById?.(alt.id);
+        player.current?.loadVideoById?.(firstAlt.id);
         return;
       }
     } catch {}
+    recoveringRef.current = null;
+    altQueueRef.current = [];
     nextRef.current();
   };
 
@@ -505,7 +532,8 @@ export default function App() {
         events: {
           onReady: () => {
             setReady(true);
-            if (currentRef.current) {
+            if (currentRef.current && lastLoadedIdRef.current !== currentRef.current.id) {
+              lastLoadedIdRef.current = currentRef.current.id;
               player.current.loadVideoById(currentRef.current.id);
             }
           },
@@ -514,6 +542,8 @@ export default function App() {
             setPlaying(isPlay);
             if (isPlay) {
               userPausedRef.current = false;
+              recoveringRef.current = null;
+              altQueueRef.current = [];
               silentAudioRef.current?.play().catch(() => {});
             }
             if (e.data === 0) nextRef.current();
@@ -530,10 +560,18 @@ export default function App() {
           onError: (e: any) => {
             console.warn("YouTube Player error:", e.data);
             const cur = currentRef.current;
-            if (cur && !retriedRef.current.has(cur.id)) {
+            if (!cur) return;
+            if (recoveringRef.current === cur.id && altQueueRef.current.length === 0) {
+              // Ya está buscando candidatos en /api/search, ignorar error duplicado
+              return;
+            }
+            if (!retriedRef.current.has(cur.id) || altQueueRef.current.length > 0) {
               retriedRef.current.add(cur.id);
+              if (recoveringRef.current === cur.id) recoveringRef.current = null;
               recoverTrackRef.current(cur);
             } else {
+              recoveringRef.current = null;
+              altQueueRef.current = [];
               nextRef.current();
             }
           },
@@ -550,7 +588,12 @@ export default function App() {
     return () => player.current?.destroy?.();
   }, []);
 
-  useEffect(() => { if (ready && current) player.current.loadVideoById(current.id); }, [current?.id, ready]);
+  useEffect(() => {
+    if (ready && current && lastLoadedIdRef.current !== current.id) {
+      lastLoadedIdRef.current = current.id;
+      player.current.loadVideoById(current.id);
+    }
+  }, [current?.id, ready]);
   useEffect(() => { if (ready) player.current.setVolume(vol); }, [vol, ready]);
   useEffect(() => {
     if (!ready) return;
@@ -681,7 +724,10 @@ export default function App() {
       }
 
       // Iniciar reproducción sincrónica en el evento de click (política de autoplay)
+      altQueueRef.current = [];
+      recoveringRef.current = null;
       if (player.current?.loadVideoById) {
+        lastLoadedIdRef.current = t.id;
         player.current.loadVideoById(t.id);
         player.current.playVideo?.();
       }
