@@ -680,6 +680,59 @@ h2 { font-size: 22px; margin: 0 0 14px; letter-spacing: -0.02em; font-weight: 70
 .moods button { padding: 16px 20px; border-radius: 8px; background: var(--panel); font-weight: 700; font-size: 15px; }
 .moods button:hover { background: var(--hover); }
 
+.hero {
+  display: flex;
+  align-items: flex-end;
+  gap: 24px;
+  padding: 36px 28px;
+  margin-bottom: 24px;
+  border-radius: 12px;
+  min-height: 220px;
+  background-color: #181818;
+  background-size: cover;
+  background-position: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+.hero .avatar {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  flex-shrink: 0;
+}
+.hero h2 {
+  font-size: 48px;
+  font-weight: 800;
+  margin: 0 0 6px;
+  letter-spacing: -0.03em;
+  color: #fff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
+}
+.hero p {
+  margin: 0 0 14px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+.hero .big {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #000;
+  font-size: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s, background 0.15s;
+}
+.hero .big:hover {
+  transform: scale(1.06);
+  background: #1fdf64;
+}
+
 .tracks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .tracks li { display: flex; align-items: center; justify-content: space-between; border-radius: 6px; padding: 2px 8px; transition: background 0.15s; }
 .tracks li:hover { background: rgba(255, 255, 255, 0.08); }
@@ -1022,6 +1075,20 @@ h2 { font-size: 22px; margin: 0 0 14px; letter-spacing: -0.02em; font-weight: 70
     background: linear-gradient(180deg, #1b3626 0%, #121212 280px);
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+  }
+
+  .hero {
+    padding: 20px 16px;
+    min-height: 160px;
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .hero .avatar {
+    width: 76px;
+    height: 76px;
+  }
+  .hero h2 {
+    font-size: 26px;
   }
 
   /* Header Superior Mobile */

@@ -277,6 +277,8 @@ export default function App() {
   const prevRef = useRef<() => void>(() => {});
   const userPausedRef = useRef(false);
   const silentAudioRef = useRef<HTMLAudioElement | null>(null);
+  const retriedRef = useRef<Set<string>>(new Set());
+  const recoverTrackRef = useRef<(track: Track) => void>(() => {});
 
   const current = queue[idx];
   const currentRef = useRef(current);
@@ -330,6 +332,29 @@ export default function App() {
   const prev = () => { if (pos > 4 || idx === 0) player.current?.seekTo(0, true); else setIdx(idx - 1); };
   nextRef.current = next;
   prevRef.current = prev;
+
+  recoverTrackRef.current = async (track: Track) => {
+    try {
+      const cleanTitle = track.title
+        .replace(/\(?\s*(official\s*(music\s*)?video|video\s*oficial|official\s*audio|lyric\s*video)\s*\)?/gi, "")
+        .trim();
+      const query = `${cleanTitle} ${track.channel} audio`.trim();
+      const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+      const altList: Track[] = res.ok ? await res.json() : [];
+      const alt = Array.isArray(altList)
+        ? altList.find((t) => t.id && t.id !== track.id && !retriedRef.current.has(t.id))
+        : undefined;
+      if (alt) {
+        retriedRef.current.add(alt.id);
+        setQueue((prevQ) =>
+          prevQ.map((item) => (item.id === track.id ? { ...item, id: alt.id } : item))
+        );
+        player.current?.loadVideoById?.(alt.id);
+        return;
+      }
+    } catch {}
+    nextRef.current();
+  };
 
   // Audio Keeper en segundo plano (Móvil / PWA)
   useEffect(() => {
@@ -504,7 +529,13 @@ export default function App() {
           },
           onError: (e: any) => {
             console.warn("YouTube Player error:", e.data);
-            nextRef.current();
+            const cur = currentRef.current;
+            if (cur && !retriedRef.current.has(cur.id)) {
+              retriedRef.current.add(cur.id);
+              recoverTrackRef.current(cur);
+            } else {
+              nextRef.current();
+            }
           },
         },
       });
@@ -1161,7 +1192,12 @@ export default function App() {
             )}
 
             {artist && (
-              <section className="hero" style={artist.channel.banner ? { backgroundImage: `url(${artist.channel.banner})` } : undefined}>
+              <section
+                className="hero"
+                style={{
+                  backgroundImage: `linear-gradient(180deg, rgba(0, 0, 0, 0.2) 0%, rgba(18, 18, 18, 0.88) 100%), url(${artist.channel.banner || artist.channel.avatar})`,
+                }}
+              >
                 <img className="avatar" src={artist.channel.avatar} alt={artist.channel.name} referrerPolicy="no-referrer" />
                 <div>
                   <h2>{artist.channel.name}</h2>

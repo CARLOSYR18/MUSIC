@@ -33,11 +33,20 @@ export default async function handler(req: Request) {
 
   try {
     const data = await queryYouTube("browse", { browseId });
-    const items =
+    const sectionContents =
       data.contents?.twoColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents?.[0]?.itemSectionRenderer?.contents || [];
 
+    const rawItems: any[] = [];
+    for (const entry of sectionContents) {
+      if (entry.playlistVideoRenderer) {
+        rawItems.push(entry);
+      } else if (entry.playlistVideoListRenderer?.contents) {
+        rawItems.push(...entry.playlistVideoListRenderer.contents);
+      }
+    }
+
     const tracks: any[] = [];
-    for (const item of items) {
+    for (const item of rawItems) {
       if (item.playlistVideoRenderer) {
         const v = item.playlistVideoRenderer;
         const thumbs = v.thumbnail?.thumbnails || [];
