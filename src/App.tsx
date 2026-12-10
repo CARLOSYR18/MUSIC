@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import "./artist.css";
 
 declare global {
   interface Window { YT: any; onYouTubeIframeAPIReady?: () => void }
 }
 
-type Track = { id: string; title: string; channel: string; thumb: string };
-type Album = { id: string; title: string; thumb: string };
+type Track = { id: string; title: string; channel: string; thumb: string; views?: string; duration?: string };
+type Album = { id: string; title: string; thumb: string; year?: string };
 type Channel = { id: string; name: string; avatar: string; banner?: string; subs?: number; subsText?: string };
 type Artist = { channel: Channel; top: Track[]; albums: Album[] };
-type View = "search" | "liked" | "album";
+type View = "search" | "liked" | "album" | "artist";
+
+type SuggestArtist = { id: string; name: string; avatar: string; subsText?: string };
+type SuggestData = { suggestions: string[]; artist: SuggestArtist | null; track: Track | null };
+
+const EMPTY_SUGGEST: SuggestData = { suggestions: [], artist: null, track: null };
 
 type RecentItem = {
   id: string;
@@ -80,6 +85,13 @@ const RECOMMENDATIONS = [
 
 const decode = (s: string) => { const t = document.createElement("textarea"); t.innerHTML = s; return t.value; };
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const fmtViews = (views?: string) => {
+  if (!views) return "";
+  const clean = views
+    .replace(/\s+(de\s+)?(views?|vistas?|visualizaciones|reproducciones)\s*$/i, "")
+    .trim();
+  return /^no\b/i.test(clean) ? "" : clean;
+};
 
 function parseTrackMeta(rawTitle: string, rawChannel: string) {
   let title = decode(rawTitle)
@@ -132,6 +144,8 @@ const SvgMore = () => <svg viewBox="0 0 24 24" width="18" height="18" fill="curr
 const SvgHome = () => <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>;
 const SvgSearch = () => <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>;
 const SvgLibrary = () => <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/></svg>;
+const SvgPin = () => <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M16 9V4h1V2H7v2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>;
+const SvgSort = () => <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"/></svg>;
 const SvgInstallApp = () => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
     <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-12v5h-2.5l3.5 4 3.5-4H13V8h-2z"/>
@@ -203,7 +217,14 @@ async function findArtist(q: string): Promise<Artist | null> {
     channel: j.artist.channel,
     top: (j.artist.top || []).map((i: any) => {
       const meta = parseTrackMeta(i.title, i.channel);
-      return { id: i.id, title: meta.title, channel: meta.artist, thumb: i.thumb };
+      return {
+        id: i.id,
+        title: meta.title,
+        channel: meta.artist,
+        thumb: i.thumb,
+        views: i.views || "",
+        duration: i.duration || "",
+      };
     }),
     albums: (j.artist.albums || []).filter((a: any) => a.title && a.thumb && a.thumb.startsWith("http")),
   };
@@ -223,15 +244,24 @@ export default function App() {
   const [view, setView] = useState<View>("search");
   const [q, setQ] = useState("");
   const [artist, setArtist] = useState<Artist | null>(null);
+  const [followingArtist, setFollowingArtist] = useState(false);
   const [results, setResults] = useState<Track[]>([]);
   const [album, setAlbum] = useState<{ a: Album; tracks: Track[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [suggestIndex, setSuggestIndex] = useState(-1);
+  const [suggestData, setSuggestData] = useState<SuggestData>(EMPTY_SUGGEST);
+  const [suggestLoading, setSuggestLoading] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState(false);
   const [homeFilter, setHomeFilter] = useState<"todo" | "musica" | "artistas" | "albumes">("todo");
-  const [libFilter, setLibFilter] = useState<"todos" | "listas" | "artistas">("todos");
+  const [expandedHomeRow, setExpandedHomeRow] = useState<string | null>(null);
+  const [libFilter, setLibFilter] = useState<"todos" | "listas" | "artistas" | "albumes" | "podcasts">("todos");
+  const [libSort, setLibSort] = useState<"recents" | "az">("recents");
+  const [libExpanded, setLibExpanded] = useState(true);
+  const [searchFilter, setSearchFilter] = useState<"todo" | "canciones" | "artistas" | "albumes">("todo");
   const [mobileTab, setMobileTab] = useState<"home" | "search" | "library">("home");
   const [showMenu, setShowMenu] = useState(false);
   const [showNotifs, setShowNotifs] = useState(false);
@@ -247,6 +277,10 @@ export default function App() {
   const shuffleRef = useRef(shuffle);
   shuffleRef.current = shuffle;
   const cache = useRef(new Map<string, { artist: Artist | null; results: Track[] }>());
+  const suggestCache = useRef(new Map<string, SuggestData>());
+  const suggestSeq = useRef(0);
+  const searchShellRef = useRef<HTMLDivElement>(null);
+  const mobileSearchShellRef = useRef<HTMLDivElement>(null);
 
   const [liked, setLiked] = useState<Track[]>(() => {
     try { return JSON.parse(localStorage.getItem("liked") ?? "[]"); } catch { return []; }
@@ -280,7 +314,7 @@ export default function App() {
   const retriedRef = useRef<Set<string>>(new Set());
   const recoverTrackRef = useRef<(track: Track) => void>(() => {});
   const lastLoadedIdRef = useRef<string>("");
-  const recoveringRef = useRef<string | null>(null);
+  const isFetchingAltRef = useRef(false);
   const altQueueRef = useRef<Track[]>([]);
 
   const current = queue[idx];
@@ -337,22 +371,25 @@ export default function App() {
   prevRef.current = prev;
 
   recoverTrackRef.current = async (track: Track) => {
-    if (recoveringRef.current === track.id) return;
-    recoveringRef.current = track.id;
-    try {
-      // Si ya tenemos candidatos en cola para esta canción, probamos el siguiente
-      if (altQueueRef.current.length > 0) {
-        const nextAlt = altQueueRef.current.shift()!;
-        retriedRef.current.add(nextAlt.id);
-        lastLoadedIdRef.current = nextAlt.id;
-        recoveringRef.current = nextAlt.id;
-        setQueue((prevQ) =>
-          prevQ.map((item) => (item.id === track.id ? { ...item, id: nextAlt.id } : item))
-        );
-        player.current?.loadVideoById?.(nextAlt.id);
-        return;
-      }
+    if (isFetchingAltRef.current) return;
 
+    // Si ya tenemos candidatos en cola para esta canción, probamos el siguiente
+    if (altQueueRef.current.length > 0) {
+      const nextAlt = altQueueRef.current.shift()!;
+      retriedRef.current.add(nextAlt.id);
+      lastLoadedIdRef.current = nextAlt.id;
+      const updated = { ...track, id: nextAlt.id };
+      currentRef.current = updated;
+      setQueue((prevQ) =>
+        prevQ.map((item) => (item.id === track.id ? { ...item, id: nextAlt.id } : item))
+      );
+      player.current?.loadVideoById?.(nextAlt.id);
+      player.current?.playVideo?.();
+      return;
+    }
+
+    isFetchingAltRef.current = true;
+    try {
       const cleanTitle = track.title
         .replace(/\(?\s*(official\s*(music\s*)?video|video\s*oficial|official\s*audio|lyric\s*video|visualizer)\s*\)?/gi, "")
         .replace(/[,|•·-]+$/g, "")
@@ -361,24 +398,38 @@ export default function App() {
       const query = `${cleanTitle} ${mainArtist} letra audio`.trim();
       const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
       const altList: Track[] = res.ok ? await res.json() : [];
-      const candidates = Array.isArray(altList)
-        ? altList.filter((t) => t.id && t.id !== track.id && !retriedRef.current.has(t.id)).slice(0, 4)
+      const rawCandidates = Array.isArray(altList)
+        ? altList.filter((t) => t.id && t.id !== track.id && !retriedRef.current.has(t.id))
         : [];
+
+      // Priorizar versiones de audio/letra sobre otros videos oficiales
+      const candidates = [...rawCandidates].sort((a, b) => {
+        const score = (t: Track) => {
+          const s = t.title.toLowerCase();
+          if (/letra|lyric|audio|topic/.test(s) && !/official\s*video|video\s*oficial/.test(s)) return 0;
+          if (/official\s*video|video\s*oficial/.test(s)) return 2;
+          return 1;
+        };
+        return score(a) - score(b);
+      }).slice(0, 4);
 
       if (candidates.length > 0) {
         const firstAlt = candidates.shift()!;
         altQueueRef.current = candidates;
         retriedRef.current.add(firstAlt.id);
         lastLoadedIdRef.current = firstAlt.id;
-        recoveringRef.current = firstAlt.id;
+        const updated = { ...track, id: firstAlt.id };
+        currentRef.current = updated;
         setQueue((prevQ) =>
           prevQ.map((item) => (item.id === track.id ? { ...item, id: firstAlt.id } : item))
         );
+        isFetchingAltRef.current = false;
         player.current?.loadVideoById?.(firstAlt.id);
+        player.current?.playVideo?.();
         return;
       }
     } catch {}
-    recoveringRef.current = null;
+    isFetchingAltRef.current = false;
     altQueueRef.current = [];
     nextRef.current();
   };
@@ -542,8 +593,9 @@ export default function App() {
             setPlaying(isPlay);
             if (isPlay) {
               userPausedRef.current = false;
-              recoveringRef.current = null;
+              isFetchingAltRef.current = false;
               altQueueRef.current = [];
+              setError("");
               silentAudioRef.current?.play().catch(() => {});
             }
             if (e.data === 0) nextRef.current();
@@ -560,18 +612,13 @@ export default function App() {
           onError: (e: any) => {
             console.warn("YouTube Player error:", e.data);
             const cur = currentRef.current;
-            if (!cur) return;
-            if (recoveringRef.current === cur.id && altQueueRef.current.length === 0) {
-              // Ya está buscando candidatos en /api/search, ignorar error duplicado
-              return;
-            }
+            if (!cur || isFetchingAltRef.current) return;
             if (!retriedRef.current.has(cur.id) || altQueueRef.current.length > 0) {
               retriedRef.current.add(cur.id);
-              if (recoveringRef.current === cur.id) recoveringRef.current = null;
               recoverTrackRef.current(cur);
             } else {
-              recoveringRef.current = null;
               altQueueRef.current = [];
+              setError(`YouTube restringió este video (código ${e.data}). Pasando al siguiente.`);
               nextRef.current();
             }
           },
@@ -633,6 +680,7 @@ export default function App() {
         setShowMenu(false);
         setShowNotifs(false);
         setShowProfileModal(false);
+        setSuggestOpen(false);
       }
     };
     const onClickOutside = (e: MouseEvent) => {
@@ -641,6 +689,15 @@ export default function App() {
       }
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
         setShowNotifs(false);
+      }
+      if (searchShellRef.current && !searchShellRef.current.contains(e.target as Node)) {
+        setSuggestOpen(false);
+      }
+      if (
+        mobileSearchShellRef.current &&
+        !mobileSearchShellRef.current.contains(e.target as Node)
+      ) {
+        setSuggestOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -651,10 +708,97 @@ export default function App() {
     };
   }, []);
 
+  // Reinicia el estado de "Seguir" cuando se abre otro artista
+  useEffect(() => {
+    setFollowingArtist(false);
+  }, [artist?.channel.id]);
+
+  // Autocompletado del buscador (sugerencias + artista/canción) con debounce
+  useEffect(() => {
+    const term = q.trim();
+    if (!suggestOpen || term.length < 2) {
+      setSuggestData(EMPTY_SUGGEST);
+      setSuggestLoading(false);
+      setSuggestIndex(-1);
+      return;
+    }
+
+    const key = term.toLowerCase();
+    const cached = suggestCache.current.get(key);
+    if (cached) {
+      setSuggestData(cached);
+      setSuggestLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const seq = ++suggestSeq.current;
+      setSuggestLoading(true);
+      try {
+        const res = await fetch(`/api/suggest?q=${encodeURIComponent(term)}`);
+        if (!res.ok) throw new Error("suggest");
+        const json: any = await res.json();
+        if (cancelled || seq !== suggestSeq.current) return;
+
+        const artist: SuggestArtist | null =
+          json?.artist && json.artist.name
+            ? {
+                id: String(json.artist.id || ""),
+                name: String(json.artist.name),
+                avatar: String(json.artist.avatar || ""),
+                subsText: json.artist.subsText ? String(json.artist.subsText) : undefined,
+              }
+            : null;
+
+        const track: Track | null =
+          json?.track && json.track.id
+            ? (() => {
+                const meta = parseTrackMeta(
+                  String(json.track.title || ""),
+                  String(json.track.channel || "")
+                );
+                return {
+                  id: String(json.track.id),
+                  title: meta.title,
+                  channel: meta.artist,
+                  thumb: String(json.track.thumb || ""),
+                };
+              })()
+            : null;
+
+        const data: SuggestData = {
+          suggestions: Array.isArray(json?.suggestions)
+            ? json.suggestions
+                .filter((s: unknown): s is string => typeof s === "string" && s.trim().length > 0)
+                .slice(0, 6)
+            : [],
+          artist,
+          track,
+        };
+
+        if (suggestCache.current.size > 40) suggestCache.current.clear();
+        suggestCache.current.set(key, data);
+        setSuggestData(data);
+        setSuggestIndex(-1);
+      } catch {
+        if (!cancelled) setSuggestData(EMPTY_SUGGEST);
+      } finally {
+        if (!cancelled) setSuggestLoading(false);
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [q, suggestOpen]);
+
   const search = async (term: string) => {
     term = term.trim();
     if (!term) return;
-    setQ(term); setView("search"); setError("");
+    setQ(term); setView("search"); setError(""); setSearchFilter("todo");
+    setSuggestOpen(false);
 
     const hit = cache.current.get(term.toLowerCase());
     if (hit) { setArtist(hit.artist); setResults(hit.results); return; }
@@ -697,7 +841,7 @@ export default function App() {
         id: "alb_" + a.id,
         type: "album",
         title: a.title,
-        subtitle: "Álbum",
+        subtitle: artist?.channel.name ? `Álbum • ${artist.channel.name}` : "Álbum",
         thumb: a.thumb,
         album: a,
       });
@@ -724,8 +868,11 @@ export default function App() {
       }
 
       // Iniciar reproducción sincrónica en el evento de click (política de autoplay)
+      currentRef.current = t;
+      retriedRef.current.delete(t.id);
       altQueueRef.current = [];
-      recoveringRef.current = null;
+      isFetchingAltRef.current = false;
+      setError("");
       if (player.current?.loadVideoById) {
         lastLoadedIdRef.current = t.id;
         player.current.loadVideoById(t.id);
@@ -737,7 +884,7 @@ export default function App() {
         id: "track_" + t.id,
         type: "track",
         title: t.title,
-        subtitle: t.channel,
+        subtitle: `Canción • ${t.channel}`,
         thumb: t.thumb,
         track: t,
       });
@@ -746,8 +893,9 @@ export default function App() {
 
   const handleRecentClick = (item: RecentItem) => {
     if (item.type === "artist") {
-      // Redirigir directamente al perfil del artista
+      // Abrir directamente el perfil para artistas guardados en la biblioteca
       search(item.query || item.title);
+      setView("artist");
     } else if (item.type === "track") {
       // Reproducir la canción inmediatamente
       if (item.track) {
@@ -805,10 +953,14 @@ export default function App() {
   );
 
   const subs = artist?.channel.subs;
+  const artistHeroImg = artist?.channel.banner || "";
+  const featuredTrack = current || artist?.top[0];
   const empty = !artist && results.length === 0 && !loading;
   const progressPct = dur > 0 ? (pos / dur) * 100 : 0;
 
   // Filtrado de las 8 tarjetas rápidas
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Buenos días" : hour < 20 ? "Buenas tardes" : "Buenas noches";
   const filteredRecents = recents.filter((item) => {
     if (homeFilter === "artistas") return item.type === "artist";
     if (homeFilter === "albumes") return item.type === "album";
@@ -816,29 +968,257 @@ export default function App() {
     return true;
   }).slice(0, 8);
 
+  // Accesos rápidos: recientes + recomendaciones para completar la cuadrícula
+  const quickShortcuts: {
+    key: string;
+    title: string;
+    thumb: string;
+    artist?: boolean;
+    hint: string;
+    onClick: () => void;
+  }[] = filteredRecents.map((item) => ({
+    key: item.id,
+    title: item.title,
+    thumb: item.thumb,
+    artist: item.type === "artist",
+    hint: item.type === "artist" ? `Ir al perfil de ${item.title}` : `Reproducir ${item.title}`,
+    onClick: () => handleRecentClick(item),
+  }));
+
+  if (homeFilter === "todo") {
+    for (const r of RECOMMENDATIONS) {
+      if (quickShortcuts.length >= 8) break;
+      quickShortcuts.push({
+        key: r.id,
+        title: r.title,
+        thumb: r.thumb,
+        hint: `Escuchar ${r.title}`,
+        onClick: () => search(r.query),
+      });
+    }
+  }
+
   // Filtrado de la biblioteca lateral
-  const sidebarItems = recents.filter((item) => {
-    if (libFilter === "artistas") return item.type === "artist";
-    if (libFilter === "listas") return item.type === "album" || item.type === "track";
-    return true;
-  });
+  const sidebarItems = recents
+    .filter((item) => {
+      if (libFilter === "artistas") return item.type === "artist";
+      if (libFilter === "listas") return item.type === "album" || item.type === "track";
+      if (libFilter === "albumes") return item.type === "album";
+      if (libFilter === "podcasts") return false;
+      return true;
+    })
+    .slice()
+    .sort((a, b) => (libSort === "az" ? a.title.localeCompare(b.title, "es") : 0));
+
+  // Filas del inicio
+  const favoriteArtists = recents.filter((item) => item.type === "artist").slice(0, 12);
+  const radioStations = favoriteArtists.length > 0
+    ? favoriteArtists.map((a) => ({
+        id: "radio_" + a.id,
+        title: a.title,
+        thumb: a.thumb,
+        query: a.query || `${a.title} radio`,
+      }))
+    : RECOMMENDATIONS.map((r) => ({
+        id: "radio_" + r.id,
+        title: r.title,
+        thumb: r.thumb,
+        query: r.query,
+      }));
+
+  const highlightSuggestion = (text: string) => {
+    const term = q.trim();
+    const at = term ? text.toLowerCase().indexOf(term.toLowerCase()) : -1;
+    if (at < 0) return text;
+    return (
+      <>
+        {text.slice(0, at)}
+        <b>{text.slice(at, at + term.length)}</b>
+        {text.slice(at + term.length)}
+      </>
+    );
+  };
+
+  const chooseSuggestion = (text: string) => {
+    setSuggestOpen(false);
+    setSuggestIndex(-1);
+    setQ(text);
+    search(text);
+  };
+
+  const onSearchKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    const count = suggestData.suggestions.length;
+    if (e.key === "ArrowDown" && count > 0) {
+      e.preventDefault();
+      setSuggestOpen(true);
+      setSuggestIndex((i) => (i + 1) % count);
+    } else if (e.key === "ArrowUp" && count > 0) {
+      e.preventDefault();
+      setSuggestOpen(true);
+      setSuggestIndex((i) => (i <= 0 ? count - 1 : i - 1));
+    } else if (e.key === "Enter" && suggestIndex >= 0 && suggestIndex < count) {
+      e.preventDefault();
+      chooseSuggestion(suggestData.suggestions[suggestIndex]);
+    } else if (e.key === "Escape") {
+      setSuggestOpen(false);
+    }
+  };
+
+  const suggestionsDropdown = (
+    <div className="search-suggest" onMouseDown={(e) => e.preventDefault()}>
+      {suggestData.suggestions.map((text, i) => (
+        <button
+          key={text}
+          type="button"
+          className={"suggest-row" + (suggestIndex === i ? " active" : "")}
+          onClick={() => chooseSuggestion(text)}
+          onMouseEnter={() => setSuggestIndex(i)}
+        >
+          <SvgSearch />
+          <span className="suggest-text">{highlightSuggestion(text)}</span>
+          <span className="suggest-enter" aria-hidden="true">↗</span>
+        </button>
+      ))}
+
+      {suggestData.artist && (
+        <>
+          <div className="suggest-divider" />
+          <button
+            type="button"
+            className="suggest-entity"
+            onClick={() => chooseSuggestion(suggestData.artist!.name)}
+          >
+            {suggestData.artist.avatar && (
+              <img
+                src={suggestData.artist.avatar}
+                alt=""
+                className="artist"
+                referrerPolicy="no-referrer"
+              />
+            )}
+            <span className="suggest-entity-info">
+              <b>{suggestData.artist.name}</b>
+              <small>
+                {suggestData.artist.subsText === "Artista oficial" ? "Artista oficial" : "Artista"}
+              </small>
+            </span>
+            <span className="suggest-pill">Ver artista</span>
+          </button>
+        </>
+      )}
+
+      {suggestData.track && (
+        <>
+          {!suggestData.artist && <div className="suggest-divider" />}
+          <div className="suggest-entity suggest-track">
+            <button
+              type="button"
+              className="suggest-track-main"
+              onClick={() => {
+                setSuggestOpen(false);
+                play([suggestData.track!], 0);
+              }}
+            >
+              {suggestData.track.thumb && (
+                <img src={suggestData.track.thumb} alt="" referrerPolicy="no-referrer" />
+              )}
+              <span className="suggest-entity-info">
+                <b>{suggestData.track.title}</b>
+                <small>
+                  <span className="explicit-badge">E</span> Canción · {suggestData.track.channel}
+                </small>
+              </span>
+            </button>
+            <button
+              type="button"
+              className={"suggest-add" + (isLiked(suggestData.track.id) ? " liked" : "")}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleLike(suggestData.track!);
+              }}
+              aria-label={isLiked(suggestData.track.id) ? "Quitar de me gusta" : "Guardar en me gusta"}
+            >
+              {isLiked(suggestData.track.id) ? <SvgCheckCircle /> : <SvgPlusCircle />}
+            </button>
+          </div>
+        </>
+      )}
+
+      {suggestLoading &&
+        suggestData.suggestions.length === 0 &&
+        !suggestData.artist &&
+        !suggestData.track && (
+          <div className="suggest-loading">
+            <span className="suggest-spinner" /> Buscando…
+          </div>
+        )}
+
+      {!suggestLoading &&
+        !suggestData.artist &&
+        !suggestData.track &&
+        suggestData.suggestions.length === 0 && (
+          <div className="suggest-empty">Sin sugerencias para «{q.trim()}»</div>
+        )}
+
+      <div className="suggest-footer">
+        <span>Enter para buscar</span>
+        <span>Esc para cerrar</span>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="app">
+    <div className={"app" + (libExpanded ? "" : " side-compact")}>
       {/* Barra lateral Tu biblioteca estilo Spotify */}
-      <aside className="side">
+      <aside className={"side" + (libExpanded ? "" : " compact")}>
         <div className="lib-header">
           <button className="lib-title-btn" onClick={() => { setQ(""); setArtist(null); setResults([]); setView("search"); }}>
             <SvgLibrary />
             <span>Tu biblioteca</span>
           </button>
-          <button className="lib-add-btn" title="Buscar" onClick={() => setView("search")}>+</button>
+          <div className="lib-header-actions">
+            <button className="lib-create-btn" title="Crear" onClick={() => setView("search")}>
+              <span className="lib-create-plus">+</span> Crear
+            </button>
+            <button
+              className="lib-expand-btn"
+              title={libExpanded ? "Contraer biblioteca" : "Expandir biblioteca"}
+              onClick={() => setLibExpanded((v) => !v)}
+            >
+              {libExpanded ? <SvgCompress /> : <SvgExpand />}
+            </button>
+          </div>
         </div>
 
         <div className="lib-pills">
-          <button className={"filter-pill" + (libFilter === "todos" ? " active" : "")} onClick={() => setLibFilter("todos")}>Todos</button>
-          <button className={"filter-pill" + (libFilter === "listas" ? " active" : "")} onClick={() => setLibFilter("listas")}>Listas</button>
-          <button className={"filter-pill" + (libFilter === "artistas" ? " active" : "")} onClick={() => setLibFilter("artistas")}>Artistas</button>
+          {([
+            ["listas", "Listas"],
+            ["artistas", "Artistas"],
+            ["albumes", "Álbumes"],
+            ["podcasts", "Pódcasts"],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              className={"filter-pill" + (libFilter === key ? " active" : "")}
+              onClick={() => setLibFilter((f) => (f === key ? "todos" : key))}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="lib-tools">
+          <button className="lib-search-btn" title="Buscar" onClick={() => setView("search")}>
+            <SvgSearch />
+          </button>
+          <button
+            className="lib-sort-btn"
+            title={libSort === "recents" ? "Ordenar A-Z" : "Ordenar por recientes"}
+            onClick={() => setLibSort((s) => (s === "recents" ? "az" : "recents"))}
+          >
+            <span>{libSort === "recents" ? "Recientes" : "A-Z"}</span>
+            <SvgSort />
+          </button>
         </div>
 
         <div className="lib-list">
@@ -852,7 +1232,9 @@ export default function App() {
             </div>
             <div className="lib-item-info">
               <b>Canciones que te gustan</b>
-              <small>📌 Lista • {liked.length} canciones</small>
+              <small>
+                <span className="lib-pin"><SvgPin /></span> Lista • {liked.length} {liked.length === 1 ? "canción" : "canciones"}
+              </small>
             </div>
           </div>
 
@@ -898,7 +1280,7 @@ export default function App() {
                   className={"filter-pill" + (homeFilter === "todo" ? " active" : "")}
                   onClick={() => setHomeFilter("todo")}
                 >
-                  Todas
+                  Todo
                 </button>
                 <button
                   className={"filter-pill" + (homeFilter === "musica" ? " active" : "")}
@@ -910,13 +1292,13 @@ export default function App() {
                   className={"filter-pill" + (homeFilter === "artistas" ? " active" : "")}
                   onClick={() => setHomeFilter("artistas")}
                 >
-                  Podcasts
+                  Artistas
                 </button>
                 <button
                   className={"filter-pill" + (homeFilter === "albumes" ? " active" : "")}
                   onClick={() => setHomeFilter("albumes")}
                 >
-                  Audiolibros
+                  Álbumes
                 </button>
               </div>
             </div>
@@ -936,27 +1318,43 @@ export default function App() {
                 <h1 className="mobile-search-title">Buscar</h1>
               </div>
 
-              <form className="mobile-search-box" onSubmit={(e) => { e.preventDefault(); search(q); }}>
-                <SvgSearch />
-                <input
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  placeholder="¿Qué quieres escuchar?"
-                  aria-label="Buscar"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                />
-                {q && (
-                  <button
-                    type="button"
-                    className="mobile-clear-btn"
-                    onClick={() => { setQ(""); setResults([]); setArtist(null); }}
-                    aria-label="Borrar búsqueda"
-                  >
-                    ✕
-                  </button>
-                )}
-              </form>
+              <div className="mobile-search-shell" ref={mobileSearchShellRef}>
+                <form className="mobile-search-box" onSubmit={(e) => { e.preventDefault(); search(q); }}>
+                  <SvgSearch />
+                  <input
+                    value={q}
+                    onChange={(e) => {
+                      setQ(e.target.value);
+                      setSuggestOpen(true);
+                      setSuggestIndex(-1);
+                    }}
+                    onFocus={() => setSuggestOpen(true)}
+                    onKeyDown={onSearchKeyDown}
+                    placeholder="¿Qué quieres escuchar?"
+                    aria-label="Buscar"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    autoComplete="off"
+                  />
+                  {q && (
+                    <button
+                      type="button"
+                      className="mobile-clear-btn"
+                      onClick={() => {
+                        setQ("");
+                        setResults([]);
+                        setArtist(null);
+                        setSuggestOpen(false);
+                        setSuggestIndex(-1);
+                      }}
+                      aria-label="Borrar búsqueda"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </form>
+                {suggestOpen && q.trim().length >= 2 && suggestionsDropdown}
+              </div>
             </div>
           )}
 
@@ -987,15 +1385,25 @@ export default function App() {
               <SvgHome />
             </button>
 
-            <form className="searchbar-box" onSubmit={(e) => { e.preventDefault(); search(q); }}>
-              <SvgSearch />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="¿Qué quieres reproducir?"
-                aria-label="Buscar"
-              />
-            </form>
+            <div className="search-shell" ref={searchShellRef}>
+              <form className="searchbar-box" onSubmit={(e) => { e.preventDefault(); search(q); }}>
+                <SvgSearch />
+                <input
+                  value={q}
+                  onChange={(e) => {
+                    setQ(e.target.value);
+                    setSuggestOpen(true);
+                    setSuggestIndex(-1);
+                  }}
+                  onFocus={() => setSuggestOpen(true)}
+                  onKeyDown={onSearchKeyDown}
+                  placeholder="¿Qué quieres reproducir?"
+                  aria-label="Buscar"
+                  autoComplete="off"
+                />
+              </form>
+              {suggestOpen && q.trim().length >= 2 && suggestionsDropdown}
+            </div>
           </div>
 
           <div className="top-nav-right">
@@ -1100,16 +1508,29 @@ export default function App() {
         {mobileTab === "library" && view === "search" && (
           <section className="mobile-library-section">
             <div className="lib-pills" style={{ margin: "4px 0 16px" }}>
-              <button className={"filter-pill" + (libFilter === "todos" ? " active" : "")} onClick={() => setLibFilter("todos")}>Todos</button>
-              <button className={"filter-pill" + (libFilter === "listas" ? " active" : "")} onClick={() => setLibFilter("listas")}>Listas</button>
-              <button className={"filter-pill" + (libFilter === "artistas" ? " active" : "")} onClick={() => setLibFilter("artistas")}>Artistas</button>
+              {([
+                ["listas", "Listas"],
+                ["artistas", "Artistas"],
+                ["albumes", "Álbumes"],
+                ["podcasts", "Pódcasts"],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  className={"filter-pill" + (libFilter === key ? " active" : "")}
+                  onClick={() => setLibFilter((f) => (f === key ? "todos" : key))}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
             <div className="lib-list">
               <div className="lib-item" onClick={() => setView("liked")}>
                 <div className="lib-item-icon liked"><SvgHeart on={true} /></div>
                 <div className="lib-item-info">
                   <b>Canciones que te gustan</b>
-                  <small>📌 Lista • {liked.length} canciones</small>
+                  <small>
+                    <span className="lib-pin"><SvgPin /></span> Lista • {liked.length} {liked.length === 1 ? "canción" : "canciones"}
+                  </small>
                 </div>
               </div>
               {sidebarItems.map((item) => (
@@ -1150,26 +1571,47 @@ export default function App() {
           <>
             {empty && (
               <section>
-                {/* Cuadrícula de 8 accesos directos (2 columnas x 4 filas) */}
-                {filteredRecents.length > 0 && (
+                {/* Filtros del inicio */}
+                <h1 className="home-greeting">{greeting}</h1>
+
+                <div className="home-pills">
+                  {([
+                    ["todo", "Todo"],
+                    ["musica", "Música"],
+                    ["artistas", "Artistas"],
+                    ["albumes", "Álbumes"],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      className={"filter-pill" + (homeFilter === key ? " active" : "")}
+                      onClick={() => setHomeFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Cuadrícula de 8 accesos directos (4 columnas x 2 filas) */}
+                {quickShortcuts.length > 0 && (
                   <div className="quick-grid">
-                    {filteredRecents.map((item) => (
+                    {quickShortcuts.map((item) => (
                       <div
-                        key={item.id}
+                        key={item.key}
                         className="quick-card"
-                        onClick={() => handleRecentClick(item)}
-                        title={item.type === "artist" ? `Ir al perfil de ${item.title}` : `Reproducir ${item.title}`}
+                        onClick={item.onClick}
+                        title={item.hint}
                       >
                         <img
                           src={item.thumb}
                           alt=""
-                          className={"quick-card-img" + (item.type === "artist" ? " artist" : "")}
+                          className={"quick-card-img" + (item.artist ? " artist" : "")}
                           referrerPolicy="no-referrer"
+                          loading="lazy"
                         />
                         <span className="quick-card-title">{item.title}</span>
                         <button
                           className="quick-card-play"
-                          onClick={(e) => { e.stopPropagation(); handleRecentClick(item); }}
+                          onClick={(e) => { e.stopPropagation(); item.onClick(); }}
                           aria-label="Reproducir"
                         >
                           <SvgPlay />
@@ -1179,110 +1621,407 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Sección Escuchar ahora exacta a la captura del usuario */}
-                <div className="section-head-stacked">
-                  <small className="section-sub">Explora una sesión basada en tus gustos musicales</small>
-                  <h2>Escuchar ahora</h2>
-                </div>
+                {recents.length > 0 && filteredRecents.length === 0 && (
+                  <p className="msg">No hay elementos en esta categoría todavía.</p>
+                )}
 
-                <div className="listen-now-list">
-                  {listenNowList.map((t) => (
-                    <div
-                      key={t.id}
-                      className="listen-now-item"
-                      onClick={() => play([t], 0)}
+                {/* Recomendada para hoy */}
+                <section className="home-section">
+                  <div className="section-head">
+                    <div className="section-title-block">
+                      <small className="section-sub">Inspirada en tu actividad reciente</small>
+                      <h2>Recomendada para hoy</h2>
+                    </div>
+                    <button
+                      className="show-all"
+                      onClick={() => setExpandedHomeRow((v) => (v === "recommended" ? null : "recommended"))}
                     >
-                      <img src={t.thumb} alt="" referrerPolicy="no-referrer" />
-                      <div className="listen-now-info">
-                        <b>{t.title}</b>
-                        <small>
-                          <span className="explicit-badge">E</span> {t.channel}
-                        </small>
-                      </div>
+                      {expandedHomeRow === "recommended" ? "Mostrar menos" : "Mostrar todos"}
+                    </button>
+                  </div>
+                  <div className={"home-row" + (expandedHomeRow === "recommended" ? " wrap" : "")}>
+                    {RECOMMENDATIONS.map((r) => (
                       <button
-                        className="more-btn"
-                        onClick={(e) => { e.stopPropagation(); toggleLike(t); }}
-                        aria-label="Opciones"
+                        key={r.id}
+                        className="home-card"
+                        onClick={() => search(r.query)}
+                        title={`Escuchar ${r.title}`}
                       >
-                        <SvgMore />
+                        <div className="home-card-cover">
+                          <img src={r.thumb} alt={r.title} referrerPolicy="no-referrer" />
+                          <span className="home-card-play"><SvgPlay /></span>
+                        </div>
+                        <b>{r.title}</b>
+                        <small>{r.desc}</small>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Tus artistas favoritos */}
+                {favoriteArtists.length > 0 && (
+                  <section className="home-section">
+                    <div className="section-head">
+                      <h2>Tus artistas favoritos</h2>
+                      <button
+                        className="show-all"
+                        onClick={() => setExpandedHomeRow((v) => (v === "artists" ? null : "artists"))}
+                      >
+                        {expandedHomeRow === "artists" ? "Mostrar menos" : "Mostrar todos"}
                       </button>
                     </div>
-                  ))}
-                </div>
-
-                {/* Sección Sigue reproduciendo (carousel horizontal en móviles) */}
-                <div className="section-head">
-                  <h2>Sigue reproduciendo</h2>
-                </div>
-
-                <div className="recommend-grid">
-                  {RECOMMENDATIONS.map((r) => (
-                    <div
-                      key={r.id}
-                      className="recommend-card"
-                      onClick={() => search(r.query)}
-                      title={`Escuchar ${r.title}`}
-                    >
-                      <div className="recommend-thumb-box">
-                        <img src={r.thumb} alt={r.title} referrerPolicy="no-referrer" />
-                        <button className="recommend-play" aria-label="Reproducir">
-                          <SvgPlay />
+                    <div className={"home-row" + (expandedHomeRow === "artists" ? " wrap" : "")}>
+                      {favoriteArtists.map((a) => (
+                        <button
+                          key={a.id}
+                          className="home-card home-card-artist"
+                          onClick={() => handleRecentClick(a)}
+                          title={`Ver perfil de ${a.title}`}
+                        >
+                          <div className="home-card-cover circle">
+                            <img src={a.thumb} alt={a.title} referrerPolicy="no-referrer" loading="lazy" />
+                          </div>
+                          <b>{a.title}</b>
+                          <small>Artista</small>
                         </button>
-                      </div>
-                      <b>{r.title}</b>
-                      <small>{r.desc}</small>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {artist && (
-              <section className="hero">
-                {artist.channel.banner && (
-                  <img
-                    className="hero-banner-img"
-                    src={artist.channel.banner}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                  />
+                  </section>
                 )}
-                <div className="hero-overlay" />
-                <img className="avatar" src={artist.channel.avatar} alt={artist.channel.name} referrerPolicy="no-referrer" />
-                <div className="hero-info">
-                  <h2>{artist.channel.name}</h2>
-                  <p>
-                    {artist.channel.subsText
-                      ? artist.channel.subsText === "Artista oficial"
-                        ? "Artista oficial en YouTube"
-                        : `${artist.channel.subsText} suscriptores en YouTube`
-                      : subs
-                        ? `${new Intl.NumberFormat("es", { notation: "compact" }).format(subs)} suscriptores en YouTube`
-                        : "Artista"}
-                  </p>
-                  <button className="big" onClick={() => play(artist.top)} aria-label="Reproducir populares">▶</button>
-                </div>
+
+                {/* Emisoras recomendadas */}
+                {radioStations.length > 0 && (
+                  <section className="home-section">
+                    <div className="section-head">
+                      <div className="section-title-block">
+                        <small className="section-sub">Música sin fin basada en tus canciones y artistas favoritos.</small>
+                        <h2>Emisoras recomendadas</h2>
+                      </div>
+                      <button
+                        className="show-all"
+                        onClick={() => setExpandedHomeRow((v) => (v === "stations" ? null : "stations"))}
+                      >
+                        {expandedHomeRow === "stations" ? "Mostrar menos" : "Mostrar todos"}
+                      </button>
+                    </div>
+                    <div className={"home-row" + (expandedHomeRow === "stations" ? " wrap" : "")}>
+                      {radioStations.map((s) => (
+                        <button
+                          key={s.id}
+                          className="home-card"
+                          onClick={() => search(s.query)}
+                          title={`Escuchar Radio ${s.title}`}
+                        >
+                          <div className="home-card-cover">
+                            <img src={s.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" />
+                            <span className="home-card-play"><SvgPlay /></span>
+                          </div>
+                          <b>Radio {s.title}</b>
+                          <small>Con {s.title}</small>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
               </section>
             )}
 
-            {artist && artist.top.length > 0 && (<section><h2>Populares</h2>{renderTracks(artist.top)}</section>)}
-
-            {artist && artist.albums.length > 0 && (
-              <section>
-                <h2>Álbumes</h2>
-                <div className="albums">
-                  {artist.albums.map((a) => (
-                    <button key={a.id} className="album" onClick={() => openAlbum(a)}>
-                      <img src={a.thumb} alt="" referrerPolicy="no-referrer" /><b>{a.title}</b>
+            {!empty && (
+              <div className="search-results">
+                <div className="search-filters">
+                  {([
+                    ["todo", "Todo"],
+                    ["canciones", "Canciones"],
+                    ["artistas", "Artistas"],
+                    ["albumes", "Álbumes"],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      className={"filter-pill" + (searchFilter === key ? " active" : "")}
+                      onClick={() => setSearchFilter(key)}
+                    >
+                      {label}
                     </button>
                   ))}
                 </div>
-              </section>
+
+                {loading && !artist && results.length === 0 && <p className="msg">Buscando…</p>}
+
+                {artist && (searchFilter === "todo" || searchFilter === "artistas") && (
+                  <div
+                    className="artist-result"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      setView("artist");
+                      document.querySelector(".main")?.scrollTo({ top: 0 });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setView("artist");
+                        document.querySelector(".main")?.scrollTo({ top: 0 });
+                      }
+                    }}
+                    title={`Ver perfil de ${artist.channel.name}`}
+                  >
+                    {artist.channel.avatar && (
+                      <img
+                        className="artist-result-avatar"
+                        src={artist.channel.avatar}
+                        alt={artist.channel.name}
+                        referrerPolicy="no-referrer"
+                      />
+                    )}
+                    <div className="artist-result-info">
+                      <b>{artist.channel.name}</b>
+                      <small>Artista</small>
+                    </div>
+                    <div className="artist-result-actions">
+                      <button
+                        className={"artist-follow" + (followingArtist ? " on" : "")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFollowingArtist((v) => !v);
+                        }}
+                      >
+                        {followingArtist ? "Siguiendo" : "Seguir"}
+                      </button>
+                      <button
+                        className="artist-result-play"
+                        aria-label={`Reproducir ${artist.channel.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          play(artist.top);
+                        }}
+                      >
+                        <SvgPlay />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {artist && artist.albums.length > 0 && (searchFilter === "todo" || searchFilter === "albumes") && (
+                  <section className="search-discography">
+                    <h2>Discografía</h2>
+                    <div className="albums">
+                      {artist.albums.map((a) => (
+                        <button key={a.id} className="album" onClick={() => openAlbum(a)}>
+                          <div className="album-cover">
+                            <img src={a.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" />
+                            <span className="album-cover-play"><SvgPlay /></span>
+                          </div>
+                          <b title={a.title}>{a.title}</b>
+                          <small>{a.year ? `${a.year} • Álbum` : "Álbum"}</small>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {results.length > 0 && (searchFilter === "todo" || searchFilter === "canciones") && (
+                  <section>
+                    <h2>Canciones</h2>
+                    {renderTracks(results)}
+                  </section>
+                )}
+
+                {searchFilter === "artistas" && !artist && <p className="msg">No se encontraron artistas.</p>}
+                {searchFilter === "albumes" && (!artist || artist.albums.length === 0) && (
+                  <p className="msg">No se encontraron álbumes.</p>
+                )}
+                {searchFilter === "canciones" && results.length === 0 && !loading && (
+                  <p className="msg">No se encontraron canciones.</p>
+                )}
+              </div>
             )}
 
-            {results.length > 0 && (<section><h2>{artist ? "Más canciones" : "Resultados"}</h2>{renderTracks(results)}</section>)}
           </>
         )}
+
+        {view === "artist" && artist && (
+          <div className="artist-layout">
+            <div className="artist-content">
+              <button className="back" onClick={() => setView("search")}>‹ Volver</button>
+              <section className="artist-hero">
+                    {artistHeroImg && (
+                      <img
+                        className="artist-hero-img"
+                        src={artistHeroImg}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                      />
+                    )}
+                    <div className="artist-hero-shade" />
+                    {!artist.channel.banner && artist.channel.avatar && (
+                      <img
+                        className="artist-hero-avatar"
+                        src={artist.channel.avatar}
+                        alt={artist.channel.name}
+                        referrerPolicy="no-referrer"
+                      />
+                    )}
+                    <div className="artist-hero-text">
+                      {artist.channel.subsText === "Artista oficial" ? (
+                        <span className="artist-verified">
+                          <SvgCheckCircle /> Artista oficial
+                        </span>
+                      ) : (
+                        <span className="artist-verified muted">Canal de YouTube</span>
+                      )}
+                      <h1>{artist.channel.name}</h1>
+                      <p>
+                        {artist.channel.subsText
+                          ? artist.channel.subsText === "Artista oficial"
+                            ? "Artista oficial en YouTube"
+                            : `${artist.channel.subsText} suscriptores en YouTube`
+                          : subs
+                            ? `${new Intl.NumberFormat("es", { notation: "compact" }).format(subs)} suscriptores en YouTube`
+                            : "Artista"}
+                      </p>
+                    </div>
+                  </section>
+
+                  <div className="artist-actions">
+                    <button
+                      className="artist-play"
+                      onClick={() => play(artist.top)}
+                      aria-label="Reproducir populares"
+                      title="Reproducir"
+                    >
+                      <SvgPlay />
+                    </button>
+                    <button
+                      className="artist-action"
+                      onClick={() => play([...artist.top].sort(() => Math.random() - 0.5))}
+                      aria-label="Reproducir aleatoriamente"
+                      title="Aleatorio"
+                    >
+                      <SvgShuffle />
+                    </button>
+                    <button
+                      className={"artist-follow" + (followingArtist ? " on" : "")}
+                      onClick={() => setFollowingArtist((v) => !v)}
+                    >
+                      {followingArtist ? "Siguiendo" : "Seguir"}
+                    </button>
+                    <button className="artist-action artist-more" aria-label="Más opciones" title="Más opciones">
+                      <SvgMore />
+                    </button>
+                  </div>
+
+                  {artist.top.length > 0 && (
+                    <section className="artist-popular">
+                      <h2>Populares</h2>
+                      <ul className="popular-list">
+                        {artist.top.map((t, i) => (
+                          <li key={t.id + i} className={current?.id === t.id ? "active" : ""}>
+                            <button
+                              className="popular-index"
+                              onClick={() => play(artist.top, i)}
+                              aria-label={`Reproducir ${t.title}`}
+                            >
+                              <span className="popular-num">{i + 1}</span>
+                              <span className="popular-play-ico"><SvgPlay /></span>
+                            </button>
+                            <button className="popular-main" onClick={() => play(artist.top, i)}>
+                              <img src={t.thumb} alt="" referrerPolicy="no-referrer" />
+                              <span className="popular-meta">
+                                <b title={t.title}>{t.title}</b>
+                                <small>{t.channel}</small>
+                              </span>
+                            </button>
+                            <span className="popular-views">{fmtViews(t.views) || "—"}</span>
+                            <span className="popular-duration">{t.duration || "—"}</span>
+                            <button
+                              className={"heart" + (isLiked(t.id) ? " on" : "")}
+                              onClick={() => toggleLike(t)}
+                              aria-label={isLiked(t.id) ? "Quitar de me gusta" : "Guardar en me gusta"}
+                            >
+                              <SvgHeart on={isLiked(t.id)} />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+
+                  {artist.albums.length > 0 && (
+                    <section>
+                      <h2>Discografía</h2>
+                      <div className="albums">
+                        {artist.albums.map((a) => (
+                          <button key={a.id} className="album" onClick={() => openAlbum(a)}>
+                            <div className="album-cover">
+                              <img src={a.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" />
+                              <span className="album-cover-play"><SvgPlay /></span>
+                            </div>
+                            <b title={a.title}>{a.title}</b>
+                            <small>{a.year ? `${a.year} • Álbum` : "Álbum"}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {results.length > 0 && (
+                    <section>
+                      <h2>Más canciones</h2>
+                      {renderTracks(results)}
+                    </section>
+                  )}
+                </div>
+
+                {featuredTrack && (
+                  <aside className="artist-rail">
+                    <div className="rail-card">
+                      <div className="rail-header">
+                        {current ? "En reproducción" : "Destacado del artista"}
+                      </div>
+                      <button
+                        className="rail-art-btn"
+                        onClick={() => play([featuredTrack], 0)}
+                        aria-label={`Reproducir ${featuredTrack.title}`}
+                      >
+                        <img src={featuredTrack.thumb} alt="" referrerPolicy="no-referrer" />
+                        <span className="rail-art-play"><SvgPlay /></span>
+                      </button>
+                      <div className="rail-title-row">
+                        <div>
+                          <b title={featuredTrack.title}>{featuredTrack.title}</b>
+                          <small>{featuredTrack.channel}</small>
+                        </div>
+                        <button
+                          className={"rail-add" + (isLiked(featuredTrack.id) ? " on" : "")}
+                          onClick={() => toggleLike(featuredTrack)}
+                          aria-label={isLiked(featuredTrack.id) ? "Quitar de me gusta" : "Guardar en me gusta"}
+                        >
+                          {isLiked(featuredTrack.id) ? <SvgCheckCircle /> : <SvgPlus />}
+                        </button>
+                      </div>
+                      <button
+                        className="rail-video-btn"
+                        onClick={() => alert("Modo video activado.")}
+                      >
+                        <SvgVideo /> Cambiar a video
+                      </button>
+                    </div>
+
+                    <div
+                      className="rail-lyrics-card"
+                      style={{ background: `linear-gradient(135deg, ${bgTop}, ${bgBottom})` }}
+                    >
+                      <b>Vista previa de la letra</b>
+                      <p className={current ? "" : "idle"}>
+                        {current
+                          ? "Disfruta de la mejor calidad de audio sin anuncios ni pausas."
+                          : "Reproduce una canción para ver su letra."}
+                      </p>
+                    </div>
+                  </aside>
+                )}
+              </div>
+            )}
 
         {view === "album" && album && (
           <section>

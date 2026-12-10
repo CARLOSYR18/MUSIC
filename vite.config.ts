@@ -1,5 +1,6 @@
 import { defineConfig, Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { getSuggestions } from "./shared/suggest";
 
 async function queryYouTube(endpoint: string, body: any) {
   const res = await fetch(`https://www.youtube.com/youtubei/v1/${endpoint}`, {
@@ -37,6 +38,12 @@ function youtubeApiPlugin(): Plugin {
         res.setHeader("Content-Type", "application/json; charset=utf-8");
 
         try {
+          if (endpoint === "/api/suggest") {
+            const data = await getSuggestions(q);
+            res.end(JSON.stringify(data));
+            return;
+          }
+
           if (endpoint === "/api/search") {
             const data = await queryYouTube("search", { query: q });
             const contents =
@@ -103,6 +110,8 @@ function youtubeApiPlugin(): Plugin {
                   title: v.title?.runs?.[0]?.text || "",
                   channel: v.ownerText?.runs?.[0]?.text || v.shortBylineText?.runs?.[0]?.text || "",
                   thumb: thumbs[thumbs.length - 1]?.url || "",
+                  views: v.viewCountText?.simpleText || "",
+                  duration: v.lengthText?.simpleText || "",
                 });
               }
             }
@@ -112,22 +121,27 @@ function youtubeApiPlugin(): Plugin {
               albumData.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents?.[0]?.itemSectionRenderer?.contents || [];
 
             const albums: any[] = [];
+            const yearOf = (s: string) => (s.match(/\b(19|20)\d{2}\b/) || [])[0] || "";
             for (const item of albumContents) {
               if (item.lockupViewModel && item.lockupViewModel.contentType === "LOCKUP_CONTENT_TYPE_PLAYLIST") {
                 const l = item.lockupViewModel;
                 const thumbs = l.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image?.sources || [];
+                const title = (l.metadata?.lockupMetadataViewModel?.title?.content || "").replace(/^(album|álbum)\s*-\s*/i, "");
                 albums.push({
                   id: l.contentId,
-                  title: (l.metadata?.lockupMetadataViewModel?.title?.content || "").replace(/^(album|álbum)\s*-\s*/i, ""),
+                  title,
                   thumb: thumbs[thumbs.length - 1]?.url || "",
+                  year: yearOf(title),
                 });
               } else if (item.playlistRenderer) {
                 const p = item.playlistRenderer;
                 const thumbs = p.thumbnails?.[0]?.thumbnails || [];
+                const title = (p.title?.simpleText || "").replace(/^(album|álbum)\s*-\s*/i, "");
                 albums.push({
                   id: p.playlistId,
-                  title: (p.title?.simpleText || "").replace(/^(album|álbum)\s*-\s*/i, ""),
+                  title,
                   thumb: thumbs[thumbs.length - 1]?.url || "",
+                  year: yearOf(title),
                 });
               }
             }

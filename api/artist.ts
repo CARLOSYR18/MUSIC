@@ -74,6 +74,8 @@ export default async function handler(req: Request) {
           title: v.title?.runs?.[0]?.text || "",
           channel: v.ownerText?.runs?.[0]?.text || v.shortBylineText?.runs?.[0]?.text || "",
           thumb: thumbs[thumbs.length - 1]?.url || "",
+          views: v.viewCountText?.simpleText || "",
+          duration: v.lengthText?.simpleText || "",
         });
       }
     }
@@ -82,22 +84,27 @@ export default async function handler(req: Request) {
       albumData.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents?.[0]?.itemSectionRenderer?.contents || [];
 
     const albums: any[] = [];
+    const yearOf = (s: string) => (s.match(/\b(19|20)\d{2}\b/) || [])[0] || "";
     for (const item of albumContents) {
       if (item.lockupViewModel && item.lockupViewModel.contentType === "LOCKUP_CONTENT_TYPE_PLAYLIST") {
         const l = item.lockupViewModel;
         const thumbs = l.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image?.sources || [];
+        const title = (l.metadata?.lockupMetadataViewModel?.title?.content || "").replace(/^(album|álbum)\s*-\s*/i, "");
         albums.push({
           id: l.contentId,
-          title: (l.metadata?.lockupMetadataViewModel?.title?.content || "").replace(/^(album|álbum)\s*-\s*/i, ""),
+          title,
           thumb: thumbs[thumbs.length - 1]?.url || "",
+          year: yearOf(title),
         });
       } else if (item.playlistRenderer) {
         const p = item.playlistRenderer;
         const thumbs = p.thumbnails?.[0]?.thumbnails || [];
+        const title = (p.title?.simpleText || "").replace(/^(album|álbum)\s*-\s*/i, "");
         albums.push({
           id: p.playlistId,
-          title: (p.title?.simpleText || "").replace(/^(album|álbum)\s*-\s*/i, ""),
+          title,
           thumb: thumbs[thumbs.length - 1]?.url || "",
+          year: yearOf(title),
         });
       }
     }
