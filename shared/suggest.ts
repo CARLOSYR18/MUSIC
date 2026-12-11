@@ -1,3 +1,5 @@
+import { pickThumb } from "./thumbs";
+
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
@@ -106,7 +108,7 @@ function extractArtist(contents: any[]): SuggestArtist | null {
         return {
           id: channel.channelId || "",
           name,
-          avatar: thumbs[thumbs.length - 1]?.url || "",
+          avatar: pickThumb(thumbs, 160),
           subsText: channel.videoCountText?.simpleText || "",
         };
       }
@@ -125,7 +127,7 @@ function extractTrack(contents: any[]): SuggestTrack | null {
       title: video.title?.runs?.[0]?.text || "",
       channel:
         video.ownerText?.runs?.[0]?.text || video.shortBylineText?.runs?.[0]?.text || "",
-      thumb: thumbs[thumbs.length - 1]?.url || "",
+      thumb: pickThumb(thumbs),
     };
   }
   return null;

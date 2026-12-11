@@ -1,8 +1,16 @@
 import { defineConfig, Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { getSuggestions } from "./shared/suggest";
+import { pickThumb } from "./shared/thumbs";
+
+const CACHE_TTL = 10 * 60 * 1000;
+const ytCache = new Map<string, { at: number; data: any }>();
 
 async function queryYouTube(endpoint: string, body: any) {
+  const key = endpoint + ":" + JSON.stringify(body);
+  const hit = ytCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL) return hit.data;
+
   const res = await fetch(`https://www.youtube.com/youtubei/v1/${endpoint}`, {
     method: "POST",
     headers: {
@@ -21,7 +29,9 @@ async function queryYouTube(endpoint: string, body: any) {
     }),
   });
   if (!res.ok) throw new Error(`YouTube responded with ${res.status}`);
-  return res.json();
+  const data = await res.json();
+  ytCache.set(key, { at: Date.now(), data });
+  return data;
 }
 
 function youtubeApiPlugin(): Plugin {
@@ -36,6 +46,7 @@ function youtubeApiPlugin(): Plugin {
         const q = url.searchParams.get("q") || "";
 
         res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Cache-Control", "public, max-age=600, stale-while-revalidate=86400");
 
         try {
           if (endpoint === "/api/suggest") {
@@ -58,7 +69,7 @@ function youtubeApiPlugin(): Plugin {
                   id: v.videoId,
                   title: v.title?.runs?.[0]?.text || "",
                   channel: v.ownerText?.runs?.[0]?.text || v.shortBylineText?.runs?.[0]?.text || "",
-                  thumb: thumbs[thumbs.length - 1]?.url || "",
+                  thumb: pickThumb(thumbs),
                 });
               }
             }
@@ -97,7 +108,7 @@ function youtubeApiPlugin(): Plugin {
                 artist = {
                   id: c.channelId,
                   name: c.title?.simpleText || "",
-                  avatar: thumbs[thumbs.length - 1]?.url || "",
+                  avatar: pickThumb(thumbs, 160),
                   subsText: c.videoCountText?.simpleText || "",
                 };
               }
@@ -109,7 +120,7 @@ function youtubeApiPlugin(): Plugin {
                   id: v.videoId,
                   title: v.title?.runs?.[0]?.text || "",
                   channel: v.ownerText?.runs?.[0]?.text || v.shortBylineText?.runs?.[0]?.text || "",
-                  thumb: thumbs[thumbs.length - 1]?.url || "",
+                  thumb: pickThumb(thumbs),
                   views: v.viewCountText?.simpleText || "",
                   duration: v.lengthText?.simpleText || "",
                 });
@@ -130,7 +141,7 @@ function youtubeApiPlugin(): Plugin {
                 albums.push({
                   id: l.contentId,
                   title,
-                  thumb: thumbs[thumbs.length - 1]?.url || "",
+                  thumb: pickThumb(thumbs),
                   year: yearOf(title),
                 });
               } else if (item.playlistRenderer) {
@@ -140,7 +151,7 @@ function youtubeApiPlugin(): Plugin {
                 albums.push({
                   id: p.playlistId,
                   title,
-                  thumb: thumbs[thumbs.length - 1]?.url || "",
+                  thumb: pickThumb(thumbs),
                   year: yearOf(title),
                 });
               }
@@ -163,7 +174,7 @@ function youtubeApiPlugin(): Plugin {
                   c4?.avatar?.thumbnails ||
                   [];
                 if (avatarSources.length > 0 && !artist.avatar) {
-                  artist.avatar = avatarSources[avatarSources.length - 1]?.url || "";
+                  artist.avatar = pickThumb(avatarSources, 160);
                 }
               } catch {}
             }
@@ -198,7 +209,7 @@ function youtubeApiPlugin(): Plugin {
                   id: v.videoId,
                   title: v.title?.runs?.[0]?.text || "",
                   channel: v.shortBylineText?.runs?.[0]?.text || "",
-                  thumb: thumbs[thumbs.length - 1]?.url || "",
+                  thumb: pickThumb(thumbs),
                 });
               } else if (item.lockupViewModel) {
                 const l = item.lockupViewModel;
@@ -207,7 +218,7 @@ function youtubeApiPlugin(): Plugin {
                   id: l.contentId,
                   title: l.metadata?.lockupMetadataViewModel?.title?.content || "",
                   channel: l.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows?.[0]?.metadataParts?.[0]?.text?.content || "",
-                  thumb: thumbs[thumbs.length - 1]?.url || "",
+                  thumb: pickThumb(thumbs),
                 });
               }
             }

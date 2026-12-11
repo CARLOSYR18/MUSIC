@@ -434,3 +434,237 @@
   .album small { font-size: 12px; }
 }
 
+/* ==========================================================================
+   Vista de álbum estilo Spotify
+   Cabecera degradada con portada grande, metadatos y lista de canciones
+   con numeración, hover y corazón (solo dentro de la vista de álbum).
+   ========================================================================== */
+.albumhead {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  margin: 0 -28px;
+  padding: 38px 28px 34px;
+  background:
+    radial-gradient(120% 180% at 8% 0%, rgba(126, 158, 255, 0.5) 0%, rgba(126, 158, 255, 0) 58%),
+    linear-gradient(180deg, #2f55e2 0%, #1f3db4 55%, #122347 100%);
+  overflow: hidden;
+  isolation: isolate;
+}
+.albumhead::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  top: -80px;
+  right: -40px;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  filter: blur(30px);
+  pointer-events: none;
+}
+.albumhead > * { position: relative; z-index: 1; }
+.albumhead img {
+  width: 232px;
+  height: 232px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.48);
+}
+.albumhead > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.albumhead > div::before {
+  content: "Álbum";
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.86);
+}
+.albumhead h2 {
+  margin: 0 0 16px;
+  max-width: 920px;
+  font-size: clamp(38px, 5.4vw, 78px);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+  color: #fff;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.22);
+}
+.albumhead p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.84);
+}
+.albumhead .big {
+  width: 56px;
+  height: 56px;
+  margin-top: 22px;
+  padding-left: 3px;
+  border-radius: 50%;
+  background: #1ed760;
+  color: #000;
+  font-size: 18px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s, background 0.15s;
+}
+.albumhead .big:hover { transform: scale(1.06); background: #1fdf64; }
+
+/* Lista de canciones del álbum */
+.albumhead ~ .tracks {
+  position: relative;
+  counter-reset: album-track;
+  margin: 18px -8px 0;
+  padding-top: 40px;
+}
+.albumhead ~ .tracks::before {
+  content: "#";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  width: calc(100% - 32px);
+  padding: 0 0 9px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  color: #a7a7a7;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+.albumhead ~ .tracks::after {
+  content: "Título";
+  position: absolute;
+  top: 0;
+  left: 76px;
+  color: #a7a7a7;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+.albumhead ~ .tracks li {
+  position: relative;
+  counter-increment: album-track;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+  border-radius: 4px;
+}
+.albumhead ~ .tracks li::before {
+  content: counter(album-track);
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: 16px;
+  width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #b3b3b3;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.albumhead ~ .tracks li:hover::before,
+.albumhead ~ .tracks li.active::before {
+  content: "▶";
+  color: #fff;
+  font-size: 12px;
+}
+.albumhead ~ .tracks .row {
+  grid-column: 1;
+  align-self: stretch;
+  width: 100%;
+  gap: 0;
+  padding: 8px 0 8px 60px;
+}
+.albumhead ~ .tracks .row img { display: none; }
+.albumhead ~ .tracks .meta b { font-size: 16px; font-weight: 500; }
+.albumhead ~ .tracks .meta small {
+  margin-top: 3px;
+  font-size: 13px;
+  color: #b3b3b3;
+}
+.albumhead ~ .tracks li:hover { background: rgba(255, 255, 255, 0.07); }
+.albumhead ~ .tracks li.active { background: rgba(255, 255, 255, 0.1); }
+.albumhead ~ .tracks li.active .meta b { color: #1ed760; }
+.albumhead ~ .tracks .heart {
+  padding: 4px;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s, transform 0.1s;
+}
+.albumhead ~ .tracks li:hover .heart,
+.albumhead ~ .tracks .heart.on { opacity: 1; }
+@media (hover: none) {
+  .albumhead ~ .tracks .heart { opacity: 1; }
+}
+
+/* Portadas de álbum (rejilla del perfil de artista) */
+.album-cover {
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  transition: box-shadow 0.2s, transform 0.2s;
+}
+.album:hover .album-cover {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+}
+.album-cover img { border-radius: inherit; }
+.album b { font-size: 15px; }
+
+@media (max-width: 1024px) {
+  .albumhead { gap: 24px; padding: 30px 28px; }
+  .albumhead img { width: 190px; height: 190px; }
+  .albumhead h2 { font-size: clamp(34px, 5vw, 60px); }
+}
+@media (max-width: 768px) {
+  .albumhead {
+    margin: 0 -16px;
+    padding: 22px 16px;
+    gap: 16px;
+    align-items: flex-end;
+  }
+  .albumhead img { width: 132px; height: 132px; border-radius: 5px; }
+  .albumhead > div::before { margin-bottom: 6px; font-size: 11px; }
+  .albumhead h2 { margin-bottom: 10px; font-size: clamp(26px, 8vw, 42px); }
+  .albumhead p { font-size: 12px; }
+  .albumhead .big { width: 46px; height: 46px; margin-top: 14px; font-size: 15px; }
+  .albumhead ~ .tracks { margin: 10px -6px 0; padding-top: 34px; }
+  .albumhead ~ .tracks::before {
+    left: 8px;
+    width: calc(100% - 16px);
+    padding-left: 8px;
+  }
+  .albumhead ~ .tracks::after { left: 48px; font-size: 11px; }
+  .albumhead ~ .tracks li {
+    grid-template-columns: minmax(0, 1fr) 32px;
+    gap: 10px;
+    padding: 0 8px;
+  }
+  .albumhead ~ .tracks li::before { left: 8px; width: 30px; font-size: 14px; }
+  .albumhead ~ .tracks .row { padding: 7px 0 7px 40px; }
+  .albumhead ~ .tracks .meta b { font-size: 14px; }
+  .albumhead ~ .tracks .meta small { font-size: 12px; }
+  .album-cover { border-radius: 5px; }
+}
+@media (max-width: 520px) {
+  .albumhead { flex-direction: column; align-items: center; text-align: center; }
+  .albumhead > div { align-items: center; }
+  .albumhead img { width: 164px; height: 164px; }
+  .albumhead h2 { font-size: 30px; }
+  .albumhead .big { margin-top: 14px; }
+}
+

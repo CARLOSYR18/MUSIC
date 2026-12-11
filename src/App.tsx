@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import "./artist.css";
+import { smallThumbUrl } from "../shared/thumbs";
 
 declare global {
   interface Window { YT: any; onYouTubeIframeAPIReady?: () => void }
@@ -27,6 +28,13 @@ type RecentItem = {
   album?: Album;
 };
 
+const normalizeRecent = (item: RecentItem): RecentItem => ({
+  ...item,
+  thumb: smallThumbUrl(item.thumb),
+  track: item.track ? { ...item.track, thumb: smallThumbUrl(item.track.thumb) } : item.track,
+  album: item.album ? { ...item.album, thumb: smallThumbUrl(item.album.thumb) } : item.album,
+});
+
 const EXPLORE_GENRES = [
   { id: "gen_reg", title: "Reggaetón", color: "#e1118c", query: "reggaeton 2024" },
   { id: "gen_trap", title: "Trap Latino", color: "#ba5d07", query: "trap latino" },
@@ -44,42 +52,42 @@ const RECOMMENDATIONS = [
     title: "Reggaetón 2024",
     desc: "Los mayores éxitos de Anuel AA, Bad Bunny, Feid y Rauw Alejandro.",
     query: "reggaeton 2024 exitos",
-    thumb: "https://i.ytimg.com/vi/TmKh7lAwnBI/hqdefault.jpg",
+    thumb: "https://i.ytimg.com/vi/TmKh7lAwnBI/mqdefault.jpg",
   },
   {
     id: "rec_trap",
     title: "Trap Latino",
     desc: "Clásicos y barras de Anuel, Noriel, Arcángel y Bad Bunny.",
     query: "trap latino clasicos",
-    thumb: "https://i.ytimg.com/vi/qha3aJQ5ork/hqdefault.jpg",
+    thumb: "https://i.ytimg.com/vi/qha3aJQ5ork/mqdefault.jpg",
   },
   {
     id: "rec_hits",
     title: "Éxitos del Momento",
     desc: "Las canciones que lideran las listas en todo el mundo hoy.",
     query: "exitos del momento 2024",
-    thumb: "https://i.ytimg.com/vi/1vVHsmUv5zU/hqdefault.jpg",
+    thumb: "https://i.ytimg.com/vi/1vVHsmUv5zU/mqdefault.jpg",
   },
   {
     id: "rec_salsa",
     title: "Salsa Dura",
     desc: "Lo mejor de la salsa clásica y brava de todos los tiempos.",
     query: "salsa clasica exitos",
-    thumb: "https://i.ytimg.com/vi/HbvsF1-MtM8/hqdefault.jpg",
+    thumb: "https://i.ytimg.com/vi/HbvsF1-MtM8/mqdefault.jpg",
   },
   {
     id: "rec_pop",
     title: "Pop en Español",
     desc: "Canciones pop inolvidables y las baladas más escuchadas.",
     query: "pop en español exitos",
-    thumb: "https://i.ytimg.com/vi/OCoARtAdv3A/hqdefault.jpg",
+    thumb: "https://i.ytimg.com/vi/OCoARtAdv3A/mqdefault.jpg",
   },
   {
     id: "rec_lofi",
     title: "Lofi para Estudiar",
     desc: "Beats relajantes sin letra para concentrarte y trabajar.",
     query: "lofi hip hop radio beats to relax study to",
-    thumb: "https://i.ytimg.com/vi/l98_AtL6paA/hqdefault.jpg",
+    thumb: "https://i.ytimg.com/vi/l98_AtL6paA/mqdefault.jpg",
   },
 ];
 
@@ -204,7 +212,7 @@ const videoSearch = async (term: string): Promise<Track[]> => {
   const data = await r.json();
   return (data || []).map((i: any) => {
     const meta = parseTrackMeta(i.title, i.channel);
-    return { id: i.id, title: meta.title, channel: meta.artist, thumb: i.thumb };
+    return { id: i.id, title: meta.title, channel: meta.artist, thumb: smallThumbUrl(i.thumb) };
   });
 };
 
@@ -221,12 +229,14 @@ async function findArtist(q: string): Promise<Artist | null> {
         id: i.id,
         title: meta.title,
         channel: meta.artist,
-        thumb: i.thumb,
+        thumb: smallThumbUrl(i.thumb),
         views: i.views || "",
         duration: i.duration || "",
       };
     }),
-    albums: (j.artist.albums || []).filter((a: any) => a.title && a.thumb && a.thumb.startsWith("http")),
+    albums: (j.artist.albums || [])
+      .filter((a: any) => a.title && a.thumb && a.thumb.startsWith("http"))
+      .map((a: any) => ({ ...a, thumb: smallThumbUrl(a.thumb) })),
   };
 }
 
@@ -236,7 +246,7 @@ async function loadAlbum(a: Album): Promise<Track[]> {
   const data = await r.json();
   return (data || []).map((i: any) => {
     const meta = parseTrackMeta(i.title, i.channel);
-    return { id: i.id, title: meta.title, channel: meta.artist, thumb: i.thumb };
+    return { id: i.id, title: meta.title, channel: meta.artist, thumb: smallThumbUrl(i.thumb) };
   });
 }
 
@@ -277,13 +287,19 @@ export default function App() {
   const shuffleRef = useRef(shuffle);
   shuffleRef.current = shuffle;
   const cache = useRef(new Map<string, { artist: Artist | null; results: Track[] }>());
+  const searchSeq = useRef(0);
   const suggestCache = useRef(new Map<string, SuggestData>());
   const suggestSeq = useRef(0);
   const searchShellRef = useRef<HTMLDivElement>(null);
   const mobileSearchShellRef = useRef<HTMLDivElement>(null);
 
   const [liked, setLiked] = useState<Track[]>(() => {
-    try { return JSON.parse(localStorage.getItem("liked") ?? "[]"); } catch { return []; }
+    try {
+      const stored = JSON.parse(localStorage.getItem("liked") ?? "[]");
+      return Array.isArray(stored)
+        ? stored.map((t: Track) => ({ ...t, thumb: smallThumbUrl(t.thumb) }))
+        : [];
+    } catch { return []; }
   });
 
   const [recents, setRecents] = useState<RecentItem[]>(() => {
@@ -292,7 +308,9 @@ export default function App() {
       if (!stored) return [];
       const parsed: RecentItem[] = JSON.parse(stored);
       // Eliminar elementos cargados de ejemplo que empezaban con 'rec_'
-      return Array.isArray(parsed) ? parsed.filter((item) => !item.id.startsWith("rec_")) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((item) => !item.id.startsWith("rec_")).map(normalizeRecent)
+        : [];
     } catch {
       return [];
     }
@@ -327,13 +345,13 @@ export default function App() {
       id: "ayer_anuel",
       title: "Ayer",
       channel: "DJ Nelson y Anuel AA",
-      thumb: "https://i.ytimg.com/vi/OCoARtAdv3A/hqdefault.jpg",
+      thumb: "https://i.ytimg.com/vi/OCoARtAdv3A/mqdefault.jpg",
     },
     {
       id: "47_remix",
       title: "47 - Remix",
       channel: "Anuel AA, Ñengo Flow, Sinfonico,...",
-      thumb: "https://i.ytimg.com/vi/qha3aJQ5ork/hqdefault.jpg",
+      thumb: "https://i.ytimg.com/vi/qha3aJQ5ork/mqdefault.jpg",
     },
   ];
 
@@ -397,7 +415,9 @@ export default function App() {
       const mainArtist = track.channel.split(/[❌,&]/)[0].trim();
       const query = `${cleanTitle} ${mainArtist} letra audio`.trim();
       const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
-      const altList: Track[] = res.ok ? await res.json() : [];
+      const altList: Track[] = res.ok
+        ? (await res.json()).map((t: Track) => ({ ...t, thumb: smallThumbUrl(t.thumb) }))
+        : [];
       const rawCandidates = Array.isArray(altList)
         ? altList.filter((t) => t.id && t.id !== track.id && !retriedRef.current.has(t.id))
         : [];
@@ -663,8 +683,8 @@ export default function App() {
       if (stored) {
         const parsed: RecentItem[] = JSON.parse(stored);
         if (Array.isArray(parsed)) {
-          const cleaned = parsed.filter((item) => !item.id.startsWith("rec_"));
-          if (cleaned.length !== parsed.length) {
+          const cleaned = parsed.filter((item) => !item.id.startsWith("rec_")).map(normalizeRecent);
+          if (JSON.stringify(cleaned) !== JSON.stringify(parsed)) {
             localStorage.setItem("yt_recents_v2", JSON.stringify(cleaned));
             setRecents(cleaned);
           }
@@ -800,15 +820,22 @@ export default function App() {
     setQ(term); setView("search"); setError(""); setSearchFilter("todo");
     setSuggestOpen(false);
 
+    const seq = ++searchSeq.current;
     const hit = cache.current.get(term.toLowerCase());
-    if (hit) { setArtist(hit.artist); setResults(hit.results); return; }
+    if (hit) { setLoading(false); setArtist(hit.artist); setResults(hit.results); return; }
 
     setLoading(true);
     try {
       const [a, r] = await Promise.all([
         findArtist(term),
-        videoSearch(term),
+        // Las canciones suelen llegar antes que el perfil del artista: se
+        // muestran en cuanto están listas para no esperar al perfil.
+        videoSearch(term).then((tracks) => {
+          if (seq === searchSeq.current) setResults(tracks);
+          return tracks;
+        }),
       ]);
+      if (seq !== searchSeq.current) return;
       const data = { artist: a, results: r };
       cache.current.set(term.toLowerCase(), data);
       setArtist(a); setResults(r);
@@ -825,15 +852,38 @@ export default function App() {
         });
       }
     } catch (e) {
-      setError((e as Error).message || "Error al realizar la búsqueda");
+      if (seq === searchSeq.current) setError((e as Error).message || "Error al realizar la búsqueda");
     }
-    finally { setLoading(false); }
+    finally { if (seq === searchSeq.current) setLoading(false); }
   };
 
+  const albumCache = useRef(new Map<string, Track[]>());
+  const albumSeq = useRef(0);
+
   const openAlbum = async (a: Album) => {
-    setLoading(true); setError("");
+    const seq = ++albumSeq.current;
+    setError("");
+
+    const cached = albumCache.current.get(a.id);
+    if (cached) {
+      setAlbum({ a, tracks: cached });
+      setView("album");
+      addRecent({
+        id: "alb_" + a.id,
+        type: "album",
+        title: a.title,
+        subtitle: artist?.channel.name ? `Álbum • ${artist.channel.name}` : "Álbum",
+        thumb: a.thumb,
+        album: a,
+      });
+      return;
+    }
+
+    setLoading(true);
     try {
       const tracks = await loadAlbum(a);
+      if (seq !== albumSeq.current) return;
+      albumCache.current.set(a.id, tracks);
       setAlbum({ a, tracks });
       setView("album");
 
@@ -846,8 +896,8 @@ export default function App() {
         album: a,
       });
     }
-    catch (e) { setError((e as Error).message); }
-    finally { setLoading(false); }
+    catch (e) { if (seq === albumSeq.current) setError((e as Error).message); }
+    finally { if (seq === albumSeq.current) setLoading(false); }
   };
 
   const play = (list: Track[], i = 0) => {
@@ -940,7 +990,7 @@ export default function App() {
       {list.map((t, i) => (
         <li key={t.id + i} className={current?.id === t.id ? "active" : ""}>
           <button className="row" onClick={() => play(list, i)}>
-            <img src={t.thumb} alt="" referrerPolicy="no-referrer" />
+            <img src={t.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
             <span className="meta"><b>{t.title}</b><small>{t.channel}</small></span>
           </button>
           <button className={"heart" + (isLiked(t.id) ? " on" : "")} onClick={() => toggleLike(t)}
@@ -1094,6 +1144,7 @@ export default function App() {
                 alt=""
                 className="artist"
                 referrerPolicy="no-referrer"
+                decoding="async"
               />
             )}
             <span className="suggest-entity-info">
@@ -1120,7 +1171,7 @@ export default function App() {
               }}
             >
               {suggestData.track.thumb && (
-                <img src={suggestData.track.thumb} alt="" referrerPolicy="no-referrer" />
+                <img src={suggestData.track.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
               )}
               <span className="suggest-entity-info">
                 <b>{suggestData.track.title}</b>
@@ -1251,6 +1302,8 @@ export default function App() {
                 alt=""
                 className={item.type === "artist" ? "artist" : ""}
                 referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
               />
               <div className="lib-item-info">
                 <b>{item.title}</b>
@@ -1535,7 +1588,7 @@ export default function App() {
               </div>
               {sidebarItems.map((item) => (
                 <div key={item.id} className="lib-item" onClick={() => handleRecentClick(item)}>
-                  <img src={item.thumb} alt="" className={item.type === "artist" ? "artist" : ""} referrerPolicy="no-referrer" />
+                  <img src={item.thumb} alt="" className={item.type === "artist" ? "artist" : ""} referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                   <div className="lib-item-info">
                     <b>{item.title}</b>
                     <small>{item.subtitle}</small>
@@ -1607,6 +1660,7 @@ export default function App() {
                           className={"quick-card-img" + (item.artist ? " artist" : "")}
                           referrerPolicy="no-referrer"
                           loading="lazy"
+                          decoding="async"
                         />
                         <span className="quick-card-title">{item.title}</span>
                         <button
@@ -1648,7 +1702,7 @@ export default function App() {
                         title={`Escuchar ${r.title}`}
                       >
                         <div className="home-card-cover">
-                          <img src={r.thumb} alt={r.title} referrerPolicy="no-referrer" />
+                          <img src={r.thumb} alt={r.title} referrerPolicy="no-referrer" decoding="async" />
                           <span className="home-card-play"><SvgPlay /></span>
                         </div>
                         <b>{r.title}</b>
@@ -1679,7 +1733,7 @@ export default function App() {
                           title={`Ver perfil de ${a.title}`}
                         >
                           <div className="home-card-cover circle">
-                            <img src={a.thumb} alt={a.title} referrerPolicy="no-referrer" loading="lazy" />
+                            <img src={a.thumb} alt={a.title} referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                           </div>
                           <b>{a.title}</b>
                           <small>Artista</small>
@@ -1713,7 +1767,7 @@ export default function App() {
                           title={`Escuchar Radio ${s.title}`}
                         >
                           <div className="home-card-cover">
-                            <img src={s.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" />
+                            <img src={s.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                             <span className="home-card-play"><SvgPlay /></span>
                           </div>
                           <b>Radio {s.title}</b>
@@ -1771,6 +1825,8 @@ export default function App() {
                         src={artist.channel.avatar}
                         alt={artist.channel.name}
                         referrerPolicy="no-referrer"
+                        loading="lazy"
+                        decoding="async"
                       />
                     )}
                     <div className="artist-result-info">
@@ -1808,7 +1864,7 @@ export default function App() {
                       {artist.albums.map((a) => (
                         <button key={a.id} className="album" onClick={() => openAlbum(a)}>
                           <div className="album-cover">
-                            <img src={a.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" />
+                            <img src={a.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                             <span className="album-cover-play"><SvgPlay /></span>
                           </div>
                           <b title={a.title}>{a.title}</b>
@@ -1850,6 +1906,7 @@ export default function App() {
                         src={artistHeroImg}
                         alt=""
                         referrerPolicy="no-referrer"
+                        decoding="async"
                       />
                     )}
                     <div className="artist-hero-shade" />
@@ -1859,6 +1916,7 @@ export default function App() {
                         src={artist.channel.avatar}
                         alt={artist.channel.name}
                         referrerPolicy="no-referrer"
+                        decoding="async"
                       />
                     )}
                     <div className="artist-hero-text">
@@ -1925,7 +1983,7 @@ export default function App() {
                               <span className="popular-play-ico"><SvgPlay /></span>
                             </button>
                             <button className="popular-main" onClick={() => play(artist.top, i)}>
-                              <img src={t.thumb} alt="" referrerPolicy="no-referrer" />
+                              <img src={t.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                               <span className="popular-meta">
                                 <b title={t.title}>{t.title}</b>
                                 <small>{t.channel}</small>
@@ -1953,7 +2011,7 @@ export default function App() {
                         {artist.albums.map((a) => (
                           <button key={a.id} className="album" onClick={() => openAlbum(a)}>
                             <div className="album-cover">
-                              <img src={a.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" />
+                              <img src={a.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                               <span className="album-cover-play"><SvgPlay /></span>
                             </div>
                             <b title={a.title}>{a.title}</b>
@@ -1983,7 +2041,7 @@ export default function App() {
                         onClick={() => play([featuredTrack], 0)}
                         aria-label={`Reproducir ${featuredTrack.title}`}
                       >
-                        <img src={featuredTrack.thumb} alt="" referrerPolicy="no-referrer" />
+                        <img src={featuredTrack.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" />
                         <span className="rail-art-play"><SvgPlay /></span>
                       </button>
                       <div className="rail-title-row">
@@ -2027,7 +2085,7 @@ export default function App() {
           <section>
             <button className="back" onClick={() => setView("search")}>‹ Volver</button>
             <div className="albumhead">
-              <img src={album.a.thumb} alt="" referrerPolicy="no-referrer" />
+              <img src={album.a.thumb} alt="" referrerPolicy="no-referrer" decoding="async" />
               <div>
                 <h2>{album.a.title}</h2>
                 <p>{artist?.channel.name || "Álbum"} · {album.tracks.length} canciones</p>
@@ -2071,7 +2129,7 @@ export default function App() {
 
           <div className="now-playing-center">
             <div className="now-playing-artwork">
-              <img src={current.thumb} alt={current.title} referrerPolicy="no-referrer" />
+              <img src={current.thumb} alt={current.title} referrerPolicy="no-referrer" decoding="async" />
             </div>
           </div>
         </section>
@@ -2108,7 +2166,7 @@ export default function App() {
           <div className="player-scroll-content">
             {/* Portada grande con bordes redondeados y sombra */}
             <div className="player-artwork-box">
-              <img src={current.thumb} alt={current.title} referrerPolicy="no-referrer" />
+              <img src={current.thumb} alt={current.title} referrerPolicy="no-referrer" decoding="async" />
             </div>
 
             {/* Botón Cambiar a video */}
@@ -2234,7 +2292,7 @@ export default function App() {
           }}
         >
           <div className="mini-player-body">
-            <img src={current.thumb} alt="" referrerPolicy="no-referrer" />
+            <img src={current.thumb} alt="" referrerPolicy="no-referrer" decoding="async" />
             <div className="mini-meta">
               <b>{current.title}</b>
               <small>{current.channel}</small>
@@ -2332,7 +2390,7 @@ export default function App() {
           {current ? (
             <>
               <div className="now-cover-wrap">
-                <img src={current.thumb} alt="" referrerPolicy="no-referrer" />
+                <img src={current.thumb} alt="" referrerPolicy="no-referrer" decoding="async" />
                 <div className="cover-expand-overlay" title={expanded ? "Minimizar" : "Pantalla completa"}>
                   {expanded ? <SvgCompress /> : <SvgExpand />}
                 </div>

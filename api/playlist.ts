@@ -1,8 +1,17 @@
+import { pickThumb } from "../shared/thumbs";
+
 export const config = {
   runtime: "edge",
 };
 
+const CACHE_TTL = 10 * 60 * 1000;
+const ytCache = new Map<string, { at: number; data: any }>();
+
 async function queryYouTube(endpoint: string, body: any) {
+  const key = endpoint + ":" + JSON.stringify(body);
+  const hit = ytCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL) return hit.data;
+
   const res = await fetch(`https://www.youtube.com/youtubei/v1/${endpoint}`, {
     method: "POST",
     headers: {
@@ -23,7 +32,9 @@ async function queryYouTube(endpoint: string, body: any) {
     }),
   });
   if (!res.ok) throw new Error(`YouTube responded with ${res.status}`);
-  return res.json();
+  const data = await res.json();
+  ytCache.set(key, { at: Date.now(), data });
+  return data;
 }
 
 export default async function handler(req: Request) {
@@ -54,7 +65,7 @@ export default async function handler(req: Request) {
           id: v.videoId,
           title: v.title?.runs?.[0]?.text || "",
           channel: v.shortBylineText?.runs?.[0]?.text || "",
-          thumb: thumbs[thumbs.length - 1]?.url || "",
+          thumb: pickThumb(thumbs),
         });
       }
     }
@@ -62,7 +73,7 @@ export default async function handler(req: Request) {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "public, max-age=3600, s-maxage=3600",
+        "Cache-Control": "public, max-age=600, s-maxage=3600, stale-while-revalidate=86400",
       },
     });
   } catch (e: any) {

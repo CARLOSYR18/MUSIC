@@ -1177,6 +1177,17 @@ h2 { font-size: 22px; margin: 0 0 14px; letter-spacing: -0.02em; font-weight: 70
 .tracks li.active .meta b { color: var(--accent); }
 .row { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: 14px; padding: 8px 4px; text-align: left; min-width: 0; width: 100%; }
 .row img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; flex-shrink: 0; }
+
+/* Fondo placeholder mientras llegan las portadas (miniaturas mqdefault) */
+.row img,
+.lib-item img,
+.quick-card-img,
+.home-card-cover img,
+.album-cover img,
+.popular-main img,
+.rail-art-btn img {
+  background-color: #232323;
+}
 .meta { display: flex; flex-direction: column; min-width: 0; text-align: left; }
 .meta b { font-weight: 600; font-size: 14px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .meta small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; text-align: left; }
