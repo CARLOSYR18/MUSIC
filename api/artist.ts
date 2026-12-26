@@ -1,4 +1,5 @@
 import { pickThumb } from "../shared/thumbs";
+import { getAlbums } from "../shared/music";
 
 export const config = {
   runtime: "edge",
@@ -42,11 +43,7 @@ export default async function handler(req: Request) {
   const q = url.searchParams.get("q") || "";
 
   try {
-    const [searchData, albumData] = await Promise.all([
-      queryYouTube("search", { query: q }),
-      queryYouTube("search", { query: q + " album" }).catch(() => ({})),
-    ]);
-
+    const searchData = await queryYouTube("search", { query: q });
     const contents =
       searchData.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents?.[0]?.itemSectionRenderer?.contents || [];
 
@@ -91,35 +88,7 @@ export default async function handler(req: Request) {
       }
     }
 
-    const albumContents =
-      albumData.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents?.[0]?.itemSectionRenderer?.contents || [];
-
-    const albums: any[] = [];
-    const yearOf = (s: string) => (s.match(/\b(19|20)\d{2}\b/) || [])[0] || "";
-    for (const item of albumContents) {
-      if (item.lockupViewModel && item.lockupViewModel.contentType === "LOCKUP_CONTENT_TYPE_PLAYLIST") {
-        const l = item.lockupViewModel;
-        const thumbs = l.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image?.sources || [];
-        const title = (l.metadata?.lockupMetadataViewModel?.title?.content || "").replace(/^(album|álbum)\s*-\s*/i, "");
-        albums.push({
-          id: l.contentId,
-          title,
-          thumb: pickThumb(thumbs),
-          year: yearOf(title),
-        });
-      } else if (item.playlistRenderer) {
-        const p = item.playlistRenderer;
-        const thumbs = p.thumbnails?.[0]?.thumbnails || [];
-        const title = (p.title?.simpleText || "").replace(/^(album|álbum)\s*-\s*/i, "");
-        albums.push({
-          id: p.playlistId,
-          title,
-          thumb: pickThumb(thumbs),
-          year: yearOf(title),
-        });
-      }
-    }
-
+    const discography = artist ? getAlbums(artist).catch(() => null) : [];
     if (artist?.id) {
       try {
         const chData = await queryYouTube("browse", { browseId: artist.id });
@@ -142,11 +111,12 @@ export default async function handler(req: Request) {
       } catch {}
     }
 
-    return new Response(JSON.stringify({ artist: artist ? { channel: artist, top, albums } : null }), {
+    const albums = await discography;
+    return new Response(JSON.stringify({ artist: artist ? { channel: artist, top, albums: albums ?? [] } : null }), {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "public, max-age=600, s-maxage=3600, stale-while-revalidate=86400",
+        "Cache-Control": albums ? "public, max-age=600, s-maxage=3600, stale-while-revalidate=86400" : "no-store",
       },
     });
   } catch (e: any) {
